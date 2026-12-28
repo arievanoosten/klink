@@ -139,12 +139,59 @@ private class Klank(private val s: Spoor) {
     fun sluit() { runCatching { codec?.stop() }; codec?.release(); runCatching { uit?.stop() }; uit?.release() }
 }
 
+/** Waarlangs je stem naar de deurbel gaat. Elke [zend] is precies [stap] monsters. */
+private interface Lijn { val klok: Int; val stap: Int; val naam: String; fun lees(); fun zend(pcm: ShortArray); fun sluit(); fun hak() }
+
+/** De snelle weg: het eigen praatkanaal van Reolink. */
+private class SnelleLijn(o: Opslag) : Lijn {
+    private val b = Baichuan(o.deurbel, o.gebruiker, o.wachtwoord ?: "")
+    private val vorm = try { b.beginPraten() } catch (e: Throwable) { b.klaarMetPraten(); throw e }
+    private val adpcm = Adpcm()
+    override val klok = vorm.klok
+    override val stap = vorm.stap
+    override val naam = "snelle weg"
+    override fun lees() { b.leegLezen(); throw RtspFout("De deurbel heeft het praten afgebroken.") }
+    override fun zend(pcm: ShortArray) = b.spreek(adpcm.blok(pcm))
+    override fun sluit() = b.klaarMetPraten()
+    override fun hak() = b.hak()
+}
+
+/** De gewone weg via RTSP, voor deurbellen zonder eigen praatkanaal. Werkt overal, maar met meer vertraging. */
+private class RtspLijn(o: Opslag, metBeeld: Boolean) : Lijn {
+    private val v = rtsp(o)
+    private val s: Spoor
+    private val kanaal: Int
+    private val bron = Random.nextInt(); private var nr = Random.nextInt(65536); private var tijd = Random.nextInt(); private var eerste = true
+    init {
+        try {
+            v.verbind()
+            val sporen = v.beschrijf(true)
+            s = sporen.firstOrNull { it.terug && it.codec in listOf("PCMU", "PCMA") }
+                ?: throw RtspFout("Deze deurbel biedt geen terugpraten aan" + (sporen.firstOrNull { it.terug }?.let { " in een formaat dat de app kent (${it.codec})" } ?: "") + ".")
+            if (metBeeld) v.kies(sporen.first { it.soort == "video" }, 0)
+            kanaal = v.kies(s, 4)
+            v.speel(true)
+        } catch (e: Throwable) { v.sluit(); throw e }
+    }
+    override val klok = s.klok
+    override val stap = s.klok / 50
+    override val naam = "gewone weg, kanaal $kanaal"
+    override fun lees() = v.lees { _, _ -> }
+    override fun zend(pcm: ShortArray) {
+        v.zend(kanaal, Rtp.maak(s.pt, nr, tijd, bron, eerste, ByteArray(pcm.size) { if (s.codec == "PCMU") G711.naarU(pcm[it]) else G711.naarA(pcm[it]) }))
+        nr = (nr + 1) and 0xFFFF; tijd += pcm.size; eerste = false
+    }
+    override fun sluit() = v.sluit()
+    override fun hak() = v.hak()
+}
+
 /** Stuurt de microfoon naar de deurbel, of alleen [tekst] en sluit dan weer. Eigen verbinding, alleen open tijdens een gesprek: de gong kan stil blijven zolang hij openstaat. */
 class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val bijKlaar: () -> Unit, private val bijFout: (String) -> Unit) {
-    @Volatile private var r: Rtsp? = null
     @Volatile private var dicht = false
+    @Volatile private var opgehangen = false
+    @Volatile private var lijn: Lijn? = null
+    private var gemeld = false
     @Volatile var micAan = true
-    private var kanaal = 4
 
     /** Wat er naar de deurbel ging, voor de praattest. */
     @Volatile var verslag = ""
@@ -152,66 +199,56 @@ class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val 
 
     fun start() = thread(name = "prater") {
         try {
-            val (verbinding, s) = try { open(false) } catch (e: RtspFout) { if (e.code == 401 || dicht) throw e; r?.sluit(); open(true) }
-            thread(name = "prater-lees") { runCatching { verbinding.lees { _, _ -> } }.onFailure { if (!dicht) { meld(it); dicht = true } } }
-            if (tekst != null) zeg(verbinding, s, tekst.naar(s.klok)) else neemOp(verbinding, s)
-        } catch (e: Throwable) { if (!dicht) meld(e) } finally { r?.sluit() }
+            val l = open().also { lijn = it }
+            thread(name = "prater-lees") { runCatching { l.lees() }.onFailure { if (!dicht) { meld(it); dicht = true } } }
+            if (tekst != null) zeg(l, tekst.naar(l.klok)) else neemOp(l)
+        } catch (e: Throwable) { if (!dicht) meld(e) } finally { dicht = true; lijn?.sluit() }
     }
 
-    private fun meld(e: Throwable) = hoofd.post { if (!dicht || r != null) bijFout(uitleg(e)) }
+    private fun meld(e: Throwable) { hoofd.post { if (!opgehangen && !gemeld) { gemeld = true; bijFout(uitleg(e)) } } }
 
-    /** Eerst alleen het praatspoor; weigert de deurbel dat, dan samen met het beeldspoor. */
-    private fun open(metBeeld: Boolean): Pair<Rtsp, Spoor> {
-        val v = rtsp(o).also { r = it }
-        v.verbind()
-        val sporen = v.beschrijf(true)
-        val s = sporen.firstOrNull { it.terug && it.codec in listOf("PCMU", "PCMA") }
-            ?: throw RtspFout("Deze deurbel biedt geen terugpraten aan" + (sporen.firstOrNull { it.terug }?.let { " in een formaat dat de app kent (${it.codec})" } ?: "") + ".")
-        if (metBeeld) v.kies(sporen.first { it.soort == "video" }, 0)
-        kanaal = v.kies(s, 4)
-        v.speel(true)
-        return v to s
+    /** Eerst de snelle weg. Kan dat niet, dan RTSP: alleen het praatspoor, en weigert de deurbel dat, samen met het beeldspoor. */
+    private fun open(): Lijn {
+        try { return SnelleLijn(o) } catch (e: java.io.IOException) { if (dicht) throw e }
+        return try { RtspLijn(o, false) } catch (e: RtspFout) { if (e.code == 401 || dicht) throw e; RtspLijn(o, true) }
     }
 
-    private fun zeg(v: Rtsp, s: Spoor, pcm: ShortArray) {
-        val n = s.klok / 50; val bron = Random.nextInt(); var nr = Random.nextInt(65536); var tijd = Random.nextInt()
-        val stil = 15 // 300 ms stilte vooraf en achteraf, anders valt het begin of eind weg
-        val stukken = (pcm.size + n - 1) / n + 2 * stil; val start = System.nanoTime()
+    private fun zeg(l: Lijn, pcm: ShortArray) {
+        val stil = (l.klok * 3 / 10 + l.stap - 1) / l.stap // 300 ms stilte vooraf en achteraf, anders valt het begin of eind weg
+        val stukken = (pcm.size + l.stap - 1) / l.stap + 2 * stil; val start = System.nanoTime()
         for (k in 0 until stukken) {
             if (dicht) return
-            val van = (k - stil) * n
-            val data = ByteArray(n) { i -> val x = pcm.getOrElse(van + i) { 0 }; if (s.codec == "PCMU") G711.naarU(x) else G711.naarA(x) }
-            v.zend(kanaal, Rtp.maak(s.pt, nr, tijd, bron, k == 0, data))
-            nr = (nr + 1) and 0xFFFF; tijd += n
-            val wacht = start + (k + 1) * 20_000_000L - System.nanoTime(); if (wacht > 0) Thread.sleep(wacht / 1_000_000, (wacht % 1_000_000).toInt())
+            val van = (k - stil) * l.stap
+            l.zend(ShortArray(l.stap) { pcm.getOrElse(van + it) { 0 } })
+            val wacht = start + (k + 1L) * l.stap * 1_000_000_000L / l.klok - System.nanoTime(); if (wacht > 0) Thread.sleep(wacht / 1_000_000, (wacht % 1_000_000).toInt())
         }
-        verslag = "$stukken pakketten ${s.codec} op kanaal $kanaal"
-        hoofd.post { if (!dicht) { dicht = true; bijKlaar() } }
+        verslag = "$stukken pakketten via de ${l.naam}"
+        hoofd.post { if (!opgehangen) bijKlaar() }
     }
 
     @SuppressLint("MissingPermission")
-    private fun neemOp(v: Rtsp, s: Spoor) {
-        val n = s.klok / 50 // 20 ms
-        val min = AudioRecord.getMinBufferSize(s.klok, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, s.klok, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, n * 8))
+    private fun neemOp(l: Lijn) {
+        if (dicht) return
+        val n = l.stap; val inhalen = Inhalen()
+        val min = AudioRecord.getMinBufferSize(l.klok, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, l.klok, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, n * 4))
         if (mic.state != AudioRecord.STATE_INITIALIZED) { mic.release(); throw RtspFout("De microfoon is niet beschikbaar.") }
         val echo = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(mic.audioSessionId)?.apply { enabled = true } else null
         val ruis = if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(mic.audioSessionId)?.apply { enabled = true } else null
         try {
             mic.startRecording()
             hoofd.post { if (!dicht) bijKlaar() }
-            val pcm = ShortArray(n); val bron = Random.nextInt(); var nr = Random.nextInt(65536); var tijd = Random.nextInt(); var eerste = true
+            val pcm = ShortArray(n)
             while (!dicht) {
                 var g = 0
                 while (g < n && !dicht) { val x = mic.read(pcm, g, n - g); if (x < 0) throw RtspFout("De microfoon stopte onverwacht."); g += x }
                 if (dicht) break
-                val aan = micAan
-                val data = ByteArray(n) { i -> val x = if (aan) pcm[i] else 0; if (s.codec == "PCMU") G711.naarU(x) else G711.naarA(x) }
-                v.zend(kanaal, Rtp.maak(s.pt, nr, tijd, bron, eerste, data))
-                nr = (nr + 1) and 0xFFFF; tijd += n; eerste = false
+                if (!micAan) pcm.fill(0)
+                if (!inhalen.overslaan(pcm, l.klok)) l.zend(pcm)
             }
         } finally { echo?.release(); ruis?.release(); runCatching { mic.stop() }; mic.release() }
     }
 
-    fun sluit() { dicht = true; val x = r; r = null; thread { x?.sluit() } }
+    /** De draad ruimt zelf netjes op. Hangt hij op een dood netwerk, dan breken we de verbinding na een seconde af, zodat de microfoon altijd uitgaat. */
+    fun sluit() { opgehangen = true; dicht = true; thread { Thread.sleep(1000); lijn?.hak() } }
 }

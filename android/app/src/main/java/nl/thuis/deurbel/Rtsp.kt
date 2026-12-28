@@ -107,6 +107,9 @@ class Rtsp(private val host: String, private val poort: Int, private val pad: St
         runCatching { sok.close() }
     }
 
+    /** Verbreekt direct, zonder afmelden. */
+    fun hak() { dicht = true; runCatching { sok.close() } }
+
     private fun stuur(methode: String, adres: String, vararg extra: String?) = synchronized(slot) {
         val s = StringBuilder("$methode $adres RTSP/1.0\r\nCSeq: ${++nr}\r\nUser-Agent: Klink\r\n")
         sessie?.let { s.append("Session: $it\r\n") }

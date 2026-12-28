@@ -13,7 +13,9 @@ import kotlin.concurrent.thread
 class BaichuanTest {
     private var spreek = 1
     private var bel = 4
-    private val gezien = mutableListOf<Int>()
+    private val gezien = java.util.Collections.synchronizedList(mutableListOf<Int>())
+    private val blokken = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
+    private var bezet = false
 
     private fun server(ww: String) = ServerSocket(0).also { ss -> thread(isDaemon = true) { while (true) ss.accept().use { s -> runCatching {
         val i = DataInputStream(s.getInputStream()); val uit = s.getOutputStream(); val nonce = "abc123"
@@ -37,6 +39,17 @@ class BaichuanTest {
                 terug(if (goed) 200 else 401, ByteArray(0))
             } else {
                 if (cmd in 264..265) assertTrue("<channelId>0<" in String(aes(Cipher.DECRYPT_MODE, b.copyOf(grens))))
+                if (cmd == 10) { terug(200, aes(Cipher.ENCRYPT_MODE, "<?xml version=\"1.0\"?><body><TalkAbility version=\"1.1\"><duplexList><duplex>FDX</duplex></duplexList><audioStreamModeList><audioStreamMode>followVideoStream</audioStreamMode></audioStreamModeList><audioConfigList><audioConfig><priority>0</priority><audioType>adpcm</audioType><sampleRate>16000</sampleRate><samplePrecision>16</samplePrecision><lengthPerEncoder>1024</lengthPerEncoder><soundTrack>mono</soundTrack></audioConfig></audioConfigList></TalkAbility></body>".toByteArray())); continue }
+                if (cmd == 201) {
+                    val x = String(aes(Cipher.DECRYPT_MODE, b.copyOfRange(grens, b.size)))
+                    assertEquals("16000", Baichuan.waarde(x, "sampleRate")); assertEquals("FDX", Baichuan.waarde(x, "duplex"))
+                    terug(if (bezet) 422 else 200, ByteArray(0)); continue
+                }
+                if (cmd == 11) { bezet = false; terug(200, ByteArray(0)); continue }
+                if (cmd == 202) {
+                    assertEquals("1", Baichuan.waarde(String(aes(Cipher.DECRYPT_MODE, b.copyOf(grens))), "binaryData"))
+                    blokken += b.copyOfRange(grens, b.size); terug(200, ByteArray(0)); continue
+                }
                 // Een melding tussendoor mag het antwoord niet in de war brengen.
                 terug(200, ByteArray(3), Baichuan.getal(0), 33)
                 if (cmd == 265) {
@@ -62,6 +75,47 @@ class BaichuanTest {
     @Test fun `verkeerd wachtwoord geeft een weigering`() {
         val p = server("geheim").localPort
         assertEquals(401, assertThrows(BaichuanWeigering::class.java) { Baichuan("127.0.0.1", "jan", "fout", p).use { it.volumes() } }.status)
+    }
+
+    @Test fun `praat in blokken en geeft het kanaal weer vrij`() {
+        bezet = true // er stond nog een oud gesprek open
+        val b = Baichuan("127.0.0.1", "jan", "geheim", server("geheim").localPort)
+        val v = b.beginPraten()
+        assertEquals(16000, v.klok); assertEquals(1025, v.stap)
+        thread(isDaemon = true) { runCatching { b.leegLezen() } }
+        repeat(5) { b.spreek(ByteArray(516) { i -> i.toByte() }) }
+        b.klaarMetPraten()
+        assertEquals(5, blokken.size)
+        // kop: 01wb, twee keer de lengte, 0x0100 en de halve bloklengte; daarna aangevuld tot een veelvoud van 8
+        assertEquals("30317762" + "0802" + "0802" + "0001" + "0001", blokken[0].copyOf(12).joinToString("") { "%02x".format(it) })
+        assertEquals(12 + 520, blokken[0].size)
+        assertEquals(11, gezien.last())
+    }
+
+    private fun toon(n: Int) = ShortArray(n) { (9000 * Math.sin(it * 2 * Math.PI * 440 / 16000) + 4000 * Math.sin(it * 2 * Math.PI * 1310 / 16000)).toInt().toShort() }
+
+    @Test fun `adpcm klinkt na uitpakken hetzelfde`() {
+        val bron = toon(1025 * 10); val a = Adpcm(); val alles = java.io.ByteArrayOutputStream(); var fout = 0.0; var kracht = 0.0
+        for (k in 0 until 10) {
+            val blok = bron.copyOfRange(k * 1025, (k + 1) * 1025); val c = a.blok(blok); assertEquals(516, c.size); alles.write(c)
+            var v = ((c[0].toInt() and 255) or (c[1].toInt() shl 8)); var s = c[2].toInt(); assertEquals(blok[0].toInt(), v)
+            for (i in 1 until 1025) {
+                val n = (c[4 + (i - 1) / 2].toInt() shr (4 * ((i - 1) % 2))) and 15
+                val d = ((2 * (n and 7) + 1) * Adpcm.STAPPEN[s]) shr 3
+                v = (if (n and 8 != 0) v - d else v + d).coerceIn(-32768, 32767); s = (s + Adpcm.VOLGENDE[n and 7]).coerceIn(0, 88)
+                if (k > 0) { fout += (v - blok[i]).toDouble().let { it * it }; kracht += blok[i].toDouble().let { it * it } }
+            }
+        }
+        assertTrue("ruis ${fout / kracht}", fout / kracht < .005)
+        java.io.File("build/adpcm.bin").writeBytes(alles.toByteArray()) // los na te spelen met ffmpeg
+    }
+
+    @Test fun `haalt alleen in tijdens stilte`() {
+        val i = Inhalen(); val stil = ShortArray(1025) { 50 }
+        repeat(50) { assertFalse(i.overslaan(toon(1025), 16000)) }
+        assertFalse((1..4).any { i.overslaan(stil, 16000) }) // kort na een woord niets weglaten
+        assertEquals(10, (1..40).count { i.overslaan(stil, 16000) })
+        assertFalse(i.overslaan(toon(1025), 16000))
     }
 
     /** Vergeleken met openssl (aes-128-cfb), zodat client en nagemaakte deurbel niet samen dezelfde fout maken. */
