@@ -146,10 +146,6 @@ class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val 
     @Volatile var micAan = true
     private var kanaal = 4
 
-    /** Hoe hard de microfoon je hoort, van 0 tot 1. */
-    @Volatile var niveau = 0f
-        private set
-
     /** Wat er naar de deurbel ging, voor de praattest. */
     @Volatile var verslag = ""
         private set
@@ -210,8 +206,6 @@ class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val 
                 while (g < n && !dicht) { val x = mic.read(pcm, g, n - g); if (x < 0) throw RtspFout("De microfoon stopte onverwacht."); g += x }
                 if (dicht) break
                 val aan = micAan
-                var top = 0; if (aan) for (x in pcm) top = maxOf(top, kotlin.math.abs(x.toInt()))
-                niveau = maxOf(top / 12000f, niveau * .85f).coerceAtMost(1f)
                 val data = ByteArray(n) { i -> val x = if (aan) pcm[i] else 0; if (s.codec == "PCMU") G711.naarU(x) else G711.naarA(x) }
                 v.zend(kanaal, Rtp.maak(s.pt, nr, tijd, bron, eerste, data))
                 nr = (nr + 1) and 0xFFFF; tijd += n; eerste = false

@@ -52,10 +52,10 @@ class SchermenTest {
 
     @Composable private fun knoppen(open: () -> Unit) = DeurKnoppen(DeurStand("unlocked", true), false, false, Color.White, {}, open)
 
-    private fun gesprek(begin: Paneel, strook: Strook = Strook("Bezoeker hoort je slecht", "Spreekvolume 4 van 100", true, "Zet harder")) = c.setContent { Thema {
+    private fun gesprek(begin: Paneel, strook: Strook? = null) = c.setContent { Thema {
         var p by remember { mutableStateOf(begin) }
         MetBeeld(4f / 3f, { Beeld() }) { h ->
-            GesprekScherm("Voordeur", "0:24", h, null, null, p, "4729", { knoppen { p = Paneel.KLINK } }, false, strook, { .7f }, true, true, {}, {}, {}, {}, { p = it }, { geopend++; p = Paneel.OPEN })
+            GesprekScherm("Voordeur", "0:24", h, null, null, p, "4729", { knoppen { p = Paneel.KLINK } }, false, strook, true, "Praten aan", true, {}, {}, {}, {}, { p = it }, { geopend++; p = Paneel.OPEN })
         }
     } }
 
@@ -79,6 +79,12 @@ class SchermenTest {
     }
 
     @Test fun gesprek() { gesprek(Paneel.GESPREK); c.waitForIdle(); bewaar("4-gesprek"); c.onNodeWithText("Openen").performClick(); c.onNodeWithText("Duw de klink omlaag").assertExists(); assertEquals(0, geopend) }
+
+    @Test fun zachtVolumeGeeftKnop() {
+        var gezet = 0
+        gesprek(Paneel.GESPREK, Strook("Je stem is zacht", "Staat op 4 van 100", "Zet op 100") { gezet++ }); c.waitForIdle(); bewaar("4-gesprek-zacht")
+        c.onNodeWithText("Zet op 100").performClick(); assertEquals(1, gezet)
+    }
 
     // Vastpakken bij het uiteinde van de klink; de as zit 95 dp rechts van het midden.
     private fun TouchInjectionScope.punt(graden: Double): Offset {

@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -213,7 +214,7 @@ fun OproepScherm(
 @Composable
 fun GesprekScherm(
     naam: String, tijd: String, hoogte: (Int) -> Unit, wacht: String?, fout: String?, paneel: Paneel, code: String, deur: (@Composable () -> Unit)?, opening: Boolean,
-    strook: Strook, niveau: () -> Float, mic: Boolean, geluid: Boolean, opnieuw: () -> Unit, zetMic: () -> Unit, zetGeluid: () -> Unit, ophangen: () -> Unit,
+    strook: Strook?, mic: Boolean, micNaam: String, geluid: Boolean, opnieuw: () -> Unit, zetMic: () -> Unit, zetGeluid: () -> Unit, ophangen: () -> Unit,
     naar: (Paneel) -> Unit, open: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     val onder = with(LocalDensity.current) { 34.dp.roundToPx() } // het beeld loopt door achter de ronde hoeken
@@ -231,17 +232,15 @@ fun GesprekScherm(
         else Column(
             Modifier.fillMaxWidth().background(Kleur.pruim, vorm).pointerInput(Unit) {}.navigationBarsPadding().padding(20.dp, 20.dp, 20.dp, 22.dp), Arrangement.spacedBy(18.dp)
         ) {
-            Row(Modifier.fillMaxWidth().background(if (strook.let) Kleur.geel else Color.White.copy(alpha = .1f), RoundedCornerShape(20.dp)).padding(17.dp, 11.dp, 11.dp, 11.dp).heightIn(min = 46.dp),
-                Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                val op = if (strook.let) Kleur.pruim else Color.White
-                Column(Modifier.weight(1f)) { Text(strook.kop, color = op, fontWeight = FontWeight(600)); Text(strook.uitleg, color = op, fontSize = 15.sp) }
-                if (strook.knop == null && mic) Stemmeter(niveau)
-                if (strook.knop != null) Text(strook.knop, Modifier.clip(RoundedCornerShape(14.dp)).background(if (strook.let) Kleur.pruim else Color.White).clickable(onClick = strook.doe).padding(15.dp, 13.dp),
-                    color = if (strook.let) Color.White else Kleur.pruim, fontWeight = FontWeight(600))
+            strook?.let { s ->
+                Row(Modifier.fillMaxWidth().background(Kleur.geel, RoundedCornerShape(20.dp)).padding(17.dp, 11.dp, 11.dp, 11.dp).heightIn(min = 46.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text(s.kop, fontWeight = FontWeight(600)); Text(s.uitleg, fontSize = 15.sp) }
+                    Text(s.knop, Modifier.clip(RoundedCornerShape(14.dp)).background(Kleur.pruim).clickable(role = Role.Button, onClick = s.doe).padding(15.dp, 13.dp), color = Color.White, fontWeight = FontWeight(600))
+                }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceAround) {
                 val uit = Color.White.copy(alpha = .14f)
-                Rond(if (mic) "Praten aan" else "Praten uit", if (mic) Teken.MIC else Teken.MIC_UIT, if (mic) Color.White else uit, if (mic) Kleur.pruim else Color.White, doe = zetMic)
+                Rond(micNaam, if (mic) Teken.MIC else Teken.MIC_UIT, if (mic) Color.White else uit, if (mic) Kleur.pruim else Color.White, doe = zetMic)
                 Rond(if (geluid) "Geluid aan" else "Geluid uit", if (geluid) Teken.GELUID else Teken.GELUID_UIT, if (geluid) Color.White else uit, if (geluid) Kleur.pruim else Color.White, doe = zetGeluid)
                 Rond("Ophangen", Teken.WEG, Kleur.rood, Color.White, doe = ophangen)
             }
@@ -251,22 +250,8 @@ fun GesprekScherm(
     if (paneel == Paneel.OPEN) OpenScherm("Terug naar het gesprek") { naar(Paneel.GESPREK) }
 }
 
-/** Beweegt mee met je stem, zodat je ziet dat de microfoon je hoort. */
-@Composable
-private fun Stemmeter(niveau: () -> Float) {
-    var n by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { while (true) { n = niveau(); delay(80) } }
-    Canvas(Modifier.size(42.dp, 30.dp).semantics { contentDescription = "Geluidsniveau van je stem" }) {
-        val b = size.width / 9
-        listOf(.45f, .75f, 1f, .75f, .45f).forEachIndexed { i, d ->
-            val h = (size.height * (.16f + .84f * n * d)).coerceAtMost(size.height)
-            drawRoundRect(Color(0xFF6FE3B5), Offset(i * 2 * b, (size.height - h) / 2), Size(b, h), androidx.compose.ui.geometry.CornerRadius(b / 2))
-        }
-    }
-}
-
-/** Wat de bezoeker merkt, met zo nodig de knop om dat te verhelpen. */
-class Strook(val kop: String, val uitleg: String, val let: Boolean = false, val knop: String? = null, val doe: () -> Unit = {})
+/** Alleen als er iets te verhelpen is, met de knop die dat doet. */
+class Strook(val kop: String, val uitleg: String, val knop: String, val doe: () -> Unit = {})
 
 /**
  * De deurklink. Openen gebeurt pas als hij helemaal omlaag is geduwd en daar even wordt vastgehouden.

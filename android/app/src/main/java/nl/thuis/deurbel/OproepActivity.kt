@@ -36,6 +36,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
@@ -60,6 +62,9 @@ class OproepActivity : ComponentActivity() {
     private var mic by mutableStateOf(true)
     private var geluid by mutableStateOf(true)
     private var volume by mutableStateOf<Int?>(null)
+    private var stelt by mutableStateOf(false) // volume wordt net aangepast: dan nog niet waarschuwen
+    private var volumeTaak: Job? = null
+    private var pratenMis by mutableStateOf(false)
     private var kijkt by mutableStateOf(false)
     private var zelf = false // zelf geopend, er is niet aangebeld
     private var paneel by mutableStateOf(Paneel.GESPREK)
@@ -117,20 +122,23 @@ class OproepActivity : ComponentActivity() {
 
     private fun opnieuw() { kijken(); leesVolume(); if (opgenomen && !kijkt && prater == null) startPraten() }
 
-    private fun leesVolume() { lifecycleScope.launch {
-        try { volume = Reolink(o).volumes().spreek } catch (e: CancellationException) { throw e } catch (e: Exception) { volume = null }
-    } }
+    /** Steeds één volumeopdracht tegelijk, zodat een oude uitslag nooit over een nieuwe heen komt. */
+    private fun metVolume(aanpassen: Boolean, bijFout: String? = null, blok: suspend (Reolink) -> Int?) {
+        val vorige = volumeTaak; stelt = aanpassen
+        volumeTaak = lifecycleScope.launch {
+            vorige?.cancelAndJoin()
+            try { volume = blok(Reolink(o)) } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (bijFout != null) fout = bijFout else volume = null }
+            stelt = false
+        }
+    }
+
+    private fun leesVolume() = metVolume(false) { it.volumes().spreek }
 
     /** 's Nachts zetten mensen hun deurbel zachter, en dan hoort de bezoeker je ook niet. Daarom bij het praten altijd jouw ingestelde stem. */
-    private fun zetHoorbaar() { lifecycleScope.launch {
-        try { val r = Reolink(o); val v = r.volumes().spreek; volume = if (v != null && v < o.stemVolume) r.zet(spreek = o.stemVolume).spreek else v }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { volume = null }
-    } }
+    private fun zetHoorbaar() = metVolume(true) { r -> r.volumes().spreek.let { v -> if (v != null && v < o.stemVolume) r.zet(spreek = o.stemVolume).spreek else v } }
 
-    private fun zetVolume(v: Int) { lifecycleScope.launch {
-        try { volume = Reolink(o).zet(spreek = v).spreek } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { fout = "Het volume is niet aangepast."; leesVolume() }
-    } }
+    private fun zetVol() { o.stemVolume = 100; metVolume(true, "Het volume is niet aangepast.") { it.zet(spreek = 100).spreek } }
 
     /** Eén foto van de bezoeker voor het startscherm. Blijft op deze telefoon en wordt bij de volgende bel vervangen. */
     private fun bewaarFoto() {
@@ -151,7 +159,7 @@ class OproepActivity : ComponentActivity() {
             if (opgenomen) return@maak
             if (p == null) { gezegd = null; fout = "Dit antwoord uitspreken lukte niet."; return@maak }
             bode = Prater(o, p, { bode?.sluit(); bode = null
-                gezegd = "Gezegd: $t" + (volume?.takeIf { it < 25 }?.let { ". Het spreekvolume staat wel laag ($it)." } ?: "")
+                gezegd = "Gezegd: $t" + (volume?.takeIf { it < LAAG }?.let { ". Het spreekvolume staat wel laag ($it)." } ?: "")
                 hoofd.postDelayed({ gezegd = null }, 4_000)
             }, { bode?.sluit(); bode = null; gezegd = null; fout = it }).also { it.start() }
         } ?: run { gezegd = null }
@@ -215,9 +223,9 @@ class OproepActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             vraagMic.launch(Manifest.permission.RECORD_AUDIO); return
         }
-        pratenKlaar = false
+        pratenKlaar = false; pratenMis = false
         zetHoorbaar()
-        prater = Prater(o, null, { pratenKlaar = true }, { prater?.sluit(); prater = null; pratenKlaar = false; fout = it }).also { it.micAan = mic; it.start() }
+        prater = Prater(o, null, { pratenKlaar = true }, { prater?.sluit(); prater = null; pratenKlaar = false; pratenMis = true; fout = it }).also { it.micAan = mic; it.start() }
     }
 
     override fun onDestroy() {
@@ -261,25 +269,25 @@ class OproepActivity : ComponentActivity() {
         var nu by remember { mutableLongStateOf(0L) }
         LaunchedEffect(Unit) { while (true) { nu = (SystemClock.elapsedRealtime() - sinds) / 1000; delay(1000) } }
         GesprekScherm(
-            o.naam, "%d:%02d".format(nu / 60, nu % 60), hoogte, wacht, fout, paneel, code, knoppen, deur.opening, strook(), { prater?.niveau ?: 0f }, mic, geluid,
+            o.naam, "%d:%02d".format(nu / 60, nu % 60), hoogte, wacht, fout, paneel, code, knoppen, deur.opening, strook(), mic,
+            when { !mic -> "Praten uit"; pratenMis -> "Praten mislukt"; !pratenKlaar -> "Praten start"; else -> "Praten aan" }, geluid,
             ::opnieuw, ::wisselMic, { geluid = !geluid; kijker?.geluidAan = geluid }, { finishAndRemoveTask() }, ::naar, ::openDeur
         )
         } }
     }
 
-    private fun wisselMic() { mic = !mic; kijkt = false; prater?.micAan = mic; if (mic && prater == null) startPraten() }
+    private fun wisselMic() { if (mic && pratenMis) { fout = null; startPraten(); return }; mic = !mic; kijkt = false; prater?.micAan = mic; if (mic && prater == null) startPraten() }
 
-    private fun strook(): Strook {
-        val v = volume; val stand = if (v != null) "Spreekvolume $v van 100" else "Spreekvolume onbekend"
+    private fun strook(): Strook? {
+        val v = volume
         return when {
-            deur.melding != null -> Strook("Let op bij de deur", deur.melding!!, true, "Oké") { deur.melding = null }
-            kijkt -> Strook("Je kijkt mee", "De bezoeker hoort je niet", knop = "Praten", doe = ::wisselMic)
-            !mic -> Strook("Bezoeker hoort jou niet", "Je microfoon staat uit", true, "Zet aan", ::wisselMic)
-            !pratenKlaar -> Strook("Praten wordt gestart", stand)
-            v != null && v < 25 -> Strook(if (v == 0) "Bezoeker hoort jou niet" else "Bezoeker hoort je slecht", stand, true, "Zet harder") { volume = 80; o.stemVolume = maxOf(80, o.stemVolume); zetVolume(80) }
-            else -> Strook("Bezoeker kan je horen", stand)
+            deur.melding != null -> Strook("Let op bij de deur", deur.melding!!, "Oké") { deur.melding = null }
+            v != null && v < LAAG && !stelt -> Strook(if (v == 0) "Je stem staat uit" else "Je stem is zacht", "Staat op $v van 100", "Zet op 100", ::zetVol)
+            else -> null
         }
     }
 }
 
+/** Onder dit spreekvolume is iemand bij de deur slecht te bereiken. */
+private const val LAAG = 80
 private val ANTWOORDEN = listOf("Ik kom eraan", "Leg het maar neer", "Nu even niet")
