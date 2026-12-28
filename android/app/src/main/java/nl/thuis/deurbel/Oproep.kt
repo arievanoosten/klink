@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
@@ -43,19 +44,24 @@ object Oproep {
     const val DUUR_MS = 45_000L
     const val STOP = "nl.thuis.deurbel.STOP"
 
-    fun toon(ctx: Context) {
-        val o = Opslag(ctx); val naam = o.naam
+    /** Meldingen van verschillende klinken staan los naast elkaar. */
+    private fun merk(id: String) = id.ifEmpty { null }
+    private fun balk(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
+    private fun naar(ctx: Context, wie: Class<*>, id: String) = Intent(ctx, wie).putExtra("klink", id).setData(Uri.parse("klink:$id"))
+
+    fun toon(ctx: Context, o: Opslag = Opslag(ctx)) {
+        val naam = o.naam
         o.gebeld = System.currentTimeMillis(); o.gebeldOpgenomen = false; o.foto.delete()
-        ctx.getSystemService(NotificationManager::class.java).cancel(GEMIST)
+        balk(ctx).cancel(merk(o.id), GEMIST)
         fun scherm(modus: String, code: Int) = PendingIntent.getActivity(
-            ctx, code, OproepActivity.intent(ctx, modus), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ctx, code, OproepActivity.intent(ctx, modus, o.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val weiger = PendingIntent.getBroadcast(
-            ctx, 3, Intent(ctx, WeigerOntvanger::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ctx, 3, naar(ctx, WeigerOntvanger::class.java, o.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         // Android roept dit alleen aan als de melding zelf afloopt, niet als Klink hem weghaalt.
         val afgelopen = PendingIntent.getBroadcast(
-            ctx, 4, Intent(ctx, GemistOntvanger::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ctx, 4, naar(ctx, GemistOntvanger::class.java, o.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val wie = Person.Builder().setName(naam).setImportant(true).build()
         val m = NotificationCompat.Builder(ctx, KANAAL)
@@ -66,34 +72,33 @@ object Oproep {
             .setContentIntent(scherm("oproep", 1)).setFullScreenIntent(scherm("oproep", 1), true)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(wie, weiger, scherm("opnemen", 2)))
             .build().apply { flags = flags or Notification.FLAG_INSISTENT }
-        ctx.getSystemService(NotificationManager::class.java).notify(MELDING, m)
+        balk(ctx).notify(merk(o.id), MELDING, m)
         // Bij een ontgrendelde telefoon toont Android alleen een balkje. Met "weergeven over andere apps" openen we het scherm zelf.
-        if (Settings.canDrawOverlays(ctx)) runCatching { ctx.startActivity(OproepActivity.intent(ctx, "oproep")) }
+        if (Settings.canDrawOverlays(ctx)) runCatching { ctx.startActivity(OproepActivity.intent(ctx, "oproep", o.id)) }
     }
 
-    fun stil(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).cancel(MELDING)
+    fun stil(ctx: Context, id: String) = balk(ctx).cancel(merk(id), MELDING)
 
     /** Net als een gemist telefoongesprek: wie er was, hoe laat, en de foto als die er is. */
-    fun gemist(ctx: Context) {
-        val o = Opslag(ctx)
+    fun gemist(ctx: Context, o: Opslag) {
         if (o.gebeldOpgenomen) return
         val m = NotificationCompat.Builder(ctx, GEMIST_KANAAL)
             .setSmallIcon(R.drawable.bel).setColor(0xFFC43E20.toInt())
             .setContentTitle("Gemiste bezoeker").setContentText(o.naam)
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setWhen(o.gebeld).setShowWhen(true).setAutoCancel(true).setOnlyAlertOnce(true)
-            .setContentIntent(PendingIntent.getActivity(ctx, 5, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(ctx, 5, naar(ctx, MainActivity::class.java, o.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         if (o.foto.exists()) BitmapFactory.decodeFile(o.foto.path)?.let {
             m.setLargeIcon(it).setStyle(NotificationCompat.BigPictureStyle().bigPicture(it).bigLargeIcon(null as Bitmap?))
         }
-        ctx.getSystemService(NotificationManager::class.java).notify(GEMIST, m.build())
+        balk(ctx).notify(merk(o.id), GEMIST, m.build())
     }
 
-    fun automationId(o: Opslag) = "deurbel_app_" + o.toestel.removePrefix("mobile_app_")
+    fun automationId(o: Opslag) = "deurbel_app_" + o.toestel.removePrefix("mobile_app_") + (if (o.id.isEmpty()) "" else "_" + o.id)
 
     /** De automation in Home Assistant die deze telefoon wekt via de Home Assistant-app. */
     fun automation(o: Opslag): JSONObject = JSONObject()
-        .put("alias", "Klink: ${o.toestel.removePrefix("mobile_app_")}")
+        .put("alias", "Klink: ${o.toestel.removePrefix("mobile_app_")}" + if (o.id.isEmpty()) "" else " (${o.naam})")
         .put("description", "Gemaakt door de app Klink. Toont het oproepscherm op deze telefoon als er wordt aangebeld.")
         .put("triggers", JSONArray().put(JSONObject().put("trigger", "state").put("entity_id", o.knop).put("from", "off").put("to", "on")))
         .put("conditions", JSONArray())
@@ -108,7 +113,7 @@ object Oproep {
                             .put("intent_package_name", "nl.thuis.deurbel")
                             .put("intent_class_name", "nl.thuis.deurbel.OproepOntvanger")
                             .put("intent_action", "nl.thuis.deurbel.OPROEP")
-                            .put("intent_extras", "sleutel:${o.sleutel},tijd:t{{ now().timestamp() | int }}")
+                            .put("intent_extras", "sleutel:${o.sleutel},tijd:t{{ now().timestamp() | int }}" + if (o.id.isEmpty()) "" else ",klink:${o.id}")
                     )
                 )
             )
@@ -117,21 +122,28 @@ object Oproep {
 
 class OproepOntvanger : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
-        if (i.action != "nl.thuis.deurbel.OPROEP" || i.getStringExtra("sleutel") != Opslag(ctx).sleutel) return
+        val id = i.getStringExtra("klink") ?: ""
+        if (i.action != "nl.thuis.deurbel.OPROEP" || id !in Klinken.lijst(ctx)) return // hoort bij een klink die hier is verwijderd
+        val o = Opslag(ctx, id)
+        if (i.getStringExtra("sleutel") != o.sleutel) return
         // Een oproep die pas minuten later aankomt (telefoon had geen bereik) laten we niet meer rinkelen.
         val tijd = i.getStringExtra("tijd")?.removePrefix("t")?.toLongOrNull() ?: return
         if (System.currentTimeMillis() / 1000 - tijd > 60) return
-        Oproep.toon(ctx)
+        Oproep.toon(ctx, o)
     }
 }
 
 class GemistOntvanger : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, i: Intent) = Oproep.gemist(ctx)
+    override fun onReceive(ctx: Context, i: Intent) {
+        val id = i.getStringExtra("klink") ?: ""
+        if (id in Klinken.lijst(ctx)) Oproep.gemist(ctx, Opslag(ctx, id))
+    }
 }
 
 class WeigerOntvanger : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
-        Oproep.stil(ctx)
-        ctx.sendBroadcast(Intent(Oproep.STOP).setPackage(ctx.packageName))
+        val id = i.getStringExtra("klink") ?: ""
+        Oproep.stil(ctx, id)
+        ctx.sendBroadcast(Intent(Oproep.STOP).setPackage(ctx.packageName).putExtra("klink", id))
     }
 }

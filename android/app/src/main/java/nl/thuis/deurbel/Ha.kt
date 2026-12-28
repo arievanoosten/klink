@@ -141,6 +141,17 @@ class Ha(private val o: Opslag) {
             .put("target", JSONObject().put("entity_id", entiteit)), nr.incrementAndGet()
     )
 
+    /** Haalt een automation weer weg. Bestaat hij al niet meer, dan is het ook goed. */
+    suspend fun wisAutomation(id: String) {
+        val t = toegang()
+        withContext(Dispatchers.IO) {
+            http.newCall(Request.Builder().url("${o.url}/api/config/automation/config/$id").header("Authorization", "Bearer $t").delete().build()).execute().use {
+                if (it.code == 401 || it.code == 403) throw HaFout("Verwijderen kan alleen met een beheerder van Home Assistant.")
+                if (!it.isSuccessful && it.code !in listOf(400, 404)) throw HaFout("De oproep verwijderen lukte niet (fout ${it.code}).")
+            }
+        }
+    }
+
     /** Maakt of vervangt een automation (alleen voor beheerders van Home Assistant). */
     suspend fun zetAutomation(id: String, a: JSONObject) {
         val t = toegang()

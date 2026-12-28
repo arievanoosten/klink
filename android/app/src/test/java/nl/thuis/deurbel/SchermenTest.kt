@@ -86,6 +86,27 @@ class SchermenTest {
         c.onNodeWithText("Zet op 100").performClick(); assertEquals(1, gezet)
     }
 
+    @Test fun tweedeBeeldWisselt() {
+        var groot by mutableStateOf(""); val gemaakt = mutableListOf<String>()
+        c.setContent { Thema {
+            MetBeeld(4f / 3f, { remember { gemaakt += "bel" }; Beeld() }, listOf(BronBeeld("b1", "Oprit", 16f / 9f) { remember { gemaakt += "camera" }; Canvas(Modifier.fillMaxSize()) { drawRect(Color(0xFF3E6B57)); drawRect(Color(0xFF8A9BA6), Offset.Zero, Size(size.width, size.height * .45f)) } }), groot, { groot = it }, 62.dp) { h ->
+                GesprekScherm("Voordeur", "0:24", h, null, null, Paneel.GESPREK, "4729", { knoppen { } }, false, null, true, "Praten aan", true, {}, {}, {}, {}, {}, {})
+            }
+        } }
+        c.waitForIdle(); bewaar("4-gesprek-camera"); assertEquals(listOf("bel", "camera"), gemaakt)
+        c.onNodeWithText("Oprit").performClick(); c.waitForIdle(); assertEquals("b1", groot); bewaar("4-gesprek-camera-groot")
+        c.onNodeWithText("Deurbel").performClick(); c.waitForIdle(); assertEquals("", groot)
+        assertEquals(listOf("bel", "camera"), gemaakt) // beide beelden zijn blijven lopen
+    }
+
+    @Test fun startMetMeerKlinken() {
+        var naar = ""; var bron = ""
+        c.setContent { Thema { StartScherm("Voordeur", "Deur dicht, op slot", Bezoek("Vandaag om 14:12", false, null), null, null, false, { DeurKnoppen(DeurStand("locked", true), false, false, Kleur.veld, {}, {}) }, { BeeldKader(Modifier.fillMaxSize(), 4f / 3f, false) { Beeld() } }, {}, {}, {}, {},
+            listOf(Optie("", "Voordeur", true), Optie("k2", "Schuur", false)), { naar = it }, listOf(Optie("", "Deurbel", true), Optie("b1", "Oprit", false)), { bron = it }) } }
+        c.waitForIdle(); bewaar("1-start-meer")
+        c.onNodeWithText("Schuur").performClick(); assertEquals("k2", naar); c.onNodeWithText("Oprit").performClick(); assertEquals("b1", bron)
+    }
+
     // Vastpakken bij het uiteinde van de klink; de as zit 95 dp rechts van het midden.
     private fun TouchInjectionScope.punt(graden: Double): Offset {
         val d = 1.dp.toPx(); val a = Math.toRadians(graden)
@@ -121,6 +142,9 @@ class SchermenTest {
     @Test fun koppelen() = hoofdscherm(false) { c.onNodeWithText("Waar is je deurbel?").assertExists(); bewaar("8-koppelen", it) }
     @Test fun instellingen() = hoofdscherm(true) {
         c.onNodeWithContentDescription("Instellingen").performClick(); c.waitForIdle(); bewaar("9-instellingen", it)
+        c.onNodeWithText("Camera toevoegen").performScrollTo().performClick(); c.waitForIdle()
+        c.onNodeWithText("Dahua").performClick(); c.waitForIdle(); bewaar("9-camera", it)
+        c.onNodeWithContentDescription("Terug").performClick(); c.waitForIdle()
         c.onNodeWithText("Openen met een code").performScrollTo().performClick(); c.waitForIdle(); bewaar("9-instellingen-onder", it)
     }
 }

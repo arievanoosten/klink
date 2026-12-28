@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,6 +46,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -55,7 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,14 +135,19 @@ fun DeurOver(paneel: Paneel, code: String, opening: Boolean, terugNaar: String, 
 fun StartScherm(
     naam: String, status: String, laatst: Bezoek?, update: String?, fout: String?, bezig: Boolean,
     deur: (@Composable () -> Unit)?, beeld: @Composable () -> Unit, kijk: () -> Unit, praat: () -> Unit, instellingen: () -> Unit, werkBij: () -> Unit,
+    klinken: List<Optie> = emptyList(), wissel: (String) -> Unit = {}, bronnen: List<Optie> = emptyList(), kiesBron: (String) -> Unit = {},
 ) = Column(Modifier.fillMaxSize().background(Kleur.grond).systemBarsPadding()) {
     Row(Modifier.fillMaxWidth().padding(26.dp, 22.dp, 20.dp, 0.dp), Arrangement.SpaceBetween) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) { Kop(naam, 42); Text(status, color = Kleur.zacht, fontWeight = FontWeight(500)) }
+        Column(Modifier.weight(1f).padding(end = 12.dp)) { if (klinken.size > 1) Klinknamen(klinken, wissel) else Kop(naam, 42); Text(status, color = Kleur.zacht, fontWeight = FontWeight(500)) }
         Box(Modifier.size(50.dp).clip(CircleShape).background(Kleur.vlak).clickable(onClick = instellingen).semantics { contentDescription = "Instellingen" }, Alignment.Center) { Icoon(Teken.TAND) }
     }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) {
         val b = minOf(maxWidth * .76f, maxHeight * 42f / 60f)
         DeurRaam(Modifier.width(b).clickable(null, null, onClick = kijk), beeld)
+    }
+    if (bronnen.size > 1) Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
+        bronnen.forEach { b -> Text(b.naam, Modifier.clip(CircleShape).background(if (b.aan) Kleur.lijn else Kleur.vlak).clickable(role = Role.Tab) { kiesBron(b.id) }.padding(16.dp, 11.dp),
+            color = if (b.aan) Kleur.tekst else Kleur.zacht, fontSize = 15.sp, fontWeight = FontWeight(600)) }
     }
     Column(Modifier.padding(12.dp).fillMaxWidth().background(Kleur.vlak, RoundedCornerShape(32.dp)).padding(16.dp), Arrangement.spacedBy(12.dp)) {
         fout?.let { Waarschuwing(it) }
@@ -153,17 +163,49 @@ fun StartScherm(
     }
 }
 
+data class Optie(val id: String, val naam: String, val aan: Boolean)
+
+/** Alle deuren naast elkaar; de gekozen deur licht op. */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Klinknamen(l: List<Optie>, wissel: (String) -> Unit) {
+    val rol = rememberScrollState()
+    Row(Modifier.horizontalScroll(rol), Arrangement.spacedBy(20.dp)) {
+        l.forEach { k ->
+            val zie = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            LaunchedEffect(k.aan) { if (k.aan) zie.bringIntoView() }
+            Kop(k.naam, 36, Modifier.bringIntoViewRequester(zie).clickable(null, null, role = Role.Tab) { wissel(k.id) }, if (k.aan) Kleur.tekst else Kleur.zacht.copy(alpha = .65f))
+        }
+    }
+}
+
 /** Vult het vlak met het camerabeeld. Slepen laat de zijkanten zien, tikken het hele beeld. */
 @Composable
-fun BeeldKader(m: Modifier, verhouding: Float, slepen: Boolean = true, beeld: @Composable () -> Unit) = BoxWithConstraints(m.clipToBounds().background(Kleur.grond), Alignment.Center) {
+fun BeeldKader(m: Modifier, verhouding: Float, slepen: Boolean = true, beeld: @Composable () -> Unit) {
     var heel by remember { mutableStateOf(false) }
     var schuif by remember { mutableFloatStateOf(0f) }
-    val breed = if (heel) maxWidth else maxOf(maxWidth, maxHeight * verhouding)
-    val ruimte = with(LocalDensity.current) { ((breed - maxWidth) / 2).toPx() }
-    Box(
-        if (!slepen) Modifier.fillMaxSize() else Modifier.fillMaxSize().pointerInput(ruimte) { detectHorizontalDragGestures { _, d -> schuif = (schuif + d).coerceIn(-ruimte, ruimte) } }
-            .clickable(null, null, onClickLabel = "Heel beeld of vullend") { heel = !heel; schuif = 0f }, Alignment.Center
-    ) { Box(Modifier.offset { IntOffset(schuif.coerceIn(-ruimte, ruimte).roundToInt(), 0) }.requiredSize(breed, breed / verhouding)) { beeld() } }
+    val ruimte = remember { floatArrayOf(0f) } // hoeveel er links en rechts buiten beeld valt
+    val gebaar = if (!slepen) Modifier else Modifier.pointerInput(Unit) { detectHorizontalDragGestures { _, d -> schuif = (schuif + d).coerceIn(-ruimte[0], ruimte[0]) } }
+        .clickable(null, null, onClickLabel = "Heel beeld of vullend") { heel = !heel; schuif = 0f }
+    Box(m.clipToBounds().background(Kleur.grond).then(gebaar)) {
+        Box(Modifier.layout { inhoud, c ->
+            val breed = if (heel && slepen) c.maxWidth.toFloat() else maxOf(c.maxWidth.toFloat(), c.maxHeight * verhouding)
+            ruimte[0] = (breed - c.maxWidth) / 2
+            val b = breed.roundToInt(); val h = (breed / verhouding).roundToInt()
+            val p = inhoud.measure(androidx.compose.ui.unit.Constraints.fixed(b, h))
+            val x = if (slepen) schuif.coerceIn(-ruimte[0], ruimte[0]) else 0f
+            layout(c.maxWidth, c.maxHeight) { p.place(((c.maxWidth - b) / 2f + x).roundToInt(), (c.maxHeight - h) / 2) }
+        }) { beeld() }
+    }
+}
+
+private val KLEIN_HOOG = 72.dp
+
+/** Plek van een klein beeld. Verborgen beelden schuiven onder het grote beeld: zo blijven ze lopen. */
+private fun BoxScope.kleinVak(plek: Int, boven: Dp, zichtbaar: Boolean, doe: () -> Unit): Modifier {
+    val vorm = RoundedCornerShape(16.dp)
+    return Modifier.zIndex(if (zichtbaar) 2f else -1f).align(Alignment.TopEnd).padding(top = boven + (KLEIN_HOOG + 10.dp) * plek, end = 16.dp)
+        .size(108.dp, KLEIN_HOOG).clip(vorm).border(1.5.dp, Kleur.lijn, vorm).clickable(null, null, zichtbaar, onClickLabel = "Groot tonen", onClick = doe)
 }
 
 @Composable
@@ -173,13 +215,32 @@ private fun Melding(t: String?, knop: String?, doe: () -> Unit) {
     }
 }
 
-/** Eén beeldvlak onder zowel de oproep als het gesprek, zodat het beeld bij het opnemen gewoon doorloopt. */
+/** Een extra beeld naast dat van de deurbel. */
+class BronBeeld(val id: String, val naam: String, val verhouding: Float, val beeld: @Composable () -> Unit)
+
+/**
+ * Eén beeldvlak onder zowel de oproep als het gesprek, zodat het beeld bij het opnemen gewoon doorloopt. Extra beelden staan klein
+ * rechts, vanaf [boven]; tikken maakt ze groot. Alle beelden blijven lopen, dus wisselen gaat direct en het geluid van de deurbel hapert niet.
+ */
 @Composable
-fun MetBeeld(verhouding: Float, beeld: @Composable () -> Unit, inhoud: @Composable (hoogte: (Int) -> Unit) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(Kleur.grond)) {
+fun MetBeeld(
+    verhouding: Float, beeld: @Composable () -> Unit, extra: List<BronBeeld> = emptyList(), groot: String = Bron.DEURBEL, kies: (String) -> Unit = {},
+    boven: Dp = 0.dp, klein: Boolean = true, inhoud: @Composable (hoogte: (Int) -> Unit) -> Unit,
+) = BoxWithConstraints(Modifier.fillMaxSize().background(Kleur.grond)) {
     var px by remember { mutableIntStateOf(0) }
     val h = with(LocalDensity.current) { if (px > 0) px.toDp() else maxHeight * .74f }
-    BeeldKader(Modifier.fillMaxWidth().height(h), verhouding, beeld = beeld)
-    inhoud { px = it }
+    val alle = listOf(BronBeeld(Bron.DEURBEL, "Deurbel", verhouding, beeld)) + extra
+    val hoofd = alle.firstOrNull { it.id == groot } ?: alle[0]
+    val balk = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    alle.forEach { b -> key(b.id) {
+        val plek = alle.filter { it !== hoofd }.indexOf(b)
+        val tik = { kies(b.id) } // buiten de if, anders begint het beeld opnieuw bij het wisselen
+        Box(if (plek < 0) Modifier.fillMaxWidth().height(h) else kleinVak(plek, balk + boven, klein, tik)) {
+            BeeldKader(Modifier.fillMaxSize(), b.verhouding, plek < 0, b.beeld)
+            if (plek >= 0) Text(b.naam, Modifier.align(Alignment.BottomStart).padding(6.dp).background(Kleur.grond.copy(alpha = .75f), RoundedCornerShape(8.dp)).padding(7.dp, 1.dp), color = Color.White, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1)
+        }
+    } }
+    Box(Modifier.zIndex(1f).fillMaxSize()) { inhoud { px = it } }
 }
 
 @Composable

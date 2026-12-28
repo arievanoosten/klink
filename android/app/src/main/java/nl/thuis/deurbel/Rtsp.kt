@@ -15,7 +15,7 @@ data class Spoor(val soort: String, val pt: Int, val codec: String, val klok: In
 class RtspFout(m: String, val code: Int = 0) : IOException(m)
 
 /** Kleine RTSP-client over één TCP-verbinding (beeld en geluid ertussendoor). Geen Android-code, zodat hij los te testen is. */
-class Rtsp(private val host: String, private val poort: Int, private val pad: String, private val gebruiker: String, private val wachtwoord: String) {
+class Rtsp(private val host: String, private val poort: Int, private val pad: String, private val gebruiker: String, private val wachtwoord: String, private val wie: String = "De deurbel") {
     companion object {
         const val TERUGPRATEN = "www.onvif.org/ver20/backchannel"
 
@@ -76,7 +76,7 @@ class Rtsp(private val host: String, private val poort: Int, private val pad: St
     fun lees(bij: (kanaal: Int, pakket: ByteArray) -> Unit) {
         while (!dicht) {
             val b = ein.read()
-            if (b < 0) throw RtspFout("De deurbel heeft de verbinding verbroken.")
+            if (b < 0) throw RtspFout("$wie heeft de verbinding verbroken.")
             if (b == '$'.code) {
                 val k = ein.read(); val n = (ein.read() shl 8) or ein.read()
                 val p = precies(n)
@@ -126,41 +126,43 @@ class Rtsp(private val host: String, private val poort: Int, private val pad: St
         // sla eventuele mediapakketten over die vóór het antwoord binnenkomen
         var b = ein.read()
         while (b == '$'.code) { ein.read(); precies((ein.read() shl 8) or ein.read()); b = ein.read() }
-        if (b < 0) throw RtspFout("De deurbel heeft de verbinding verbroken.")
+        if (b < 0) throw RtspFout("$wie heeft de verbinding verbroken.")
         val (code, kop, tekst) = antwoord(b.toChar().toString())
         if (code == 401) {
             val w = kop["www-authenticate"] ?: ""
-            if (!opnieuw || !w.startsWith("Digest", true)) throw RtspFout("Gebruikersnaam of wachtwoord van de deurbel klopt niet.", 401)
+            if (!opnieuw || !w.startsWith("Digest", true)) throw RtspFout("Gebruikersnaam of wachtwoord van ${wie.replaceFirstChar { it.lowercase() }} klopt niet.", 401)
             fun v(n: String) = Regex("$n=\"([^\"]*)\"").find(w)?.groupValues?.get(1) ?: ""
             realm = v("realm"); nonce = v("nonce")
             return vraag(methode, adres, *extra, opnieuw = false)
         }
-        if (code != 200) throw RtspFout("De deurbel weigert $methode (code $code).", code)
+        if (code != 200) throw RtspFout("$wie weigert $methode (code $code).", code)
         return kop to tekst
     }
 
     private fun antwoord(begin: String): Triple<Int, Map<String, String>, String> {
         val eerste = begin + regel()
         val kop = HashMap<String, String>()
-        while (true) { val r = regel(); if (r.isEmpty()) break; kop.putIfAbsent(r.substringBefore(":").trim().lowercase(), r.substringAfter(":").trim()) }
+        while (true) { val r = regel(); if (r.isEmpty()) break; 
+            val k = r.substringBefore(":").trim().lowercase(); val w = r.substringAfter(":").trim()
+            if (k == "www-authenticate" && w.startsWith("Digest", true)) kop[k] = w else kop.putIfAbsent(k, w) } // sommige camera's bieden eerst een onveilige inlog aan
         val n = kop["content-length"]?.toIntOrNull() ?: 0
-        return Triple(eerste.split(" ").getOrNull(1)?.toIntOrNull() ?: throw RtspFout("Onbegrijpelijk antwoord van de deurbel."), kop, String(precies(n)))
+        return Triple(eerste.split(" ").getOrNull(1)?.toIntOrNull() ?: throw RtspFout("Onbegrijpelijk antwoord van ${wie.replaceFirstChar { it.lowercase() }}."), kop, String(precies(n)))
     }
 
     private fun regel(): String {
         val o = ByteArrayOutputStream()
         while (true) {
             val b = ein.read()
-            if (b < 0) throw RtspFout("De deurbel heeft de verbinding verbroken.")
+            if (b < 0) throw RtspFout("$wie heeft de verbinding verbroken.")
             if (b == '\n'.code) return o.toString().trimEnd('\r')
-            if (o.size() > 8192) throw RtspFout("Onbegrijpelijk antwoord van de deurbel.")
+            if (o.size() > 8192) throw RtspFout("Onbegrijpelijk antwoord van ${wie.replaceFirstChar { it.lowercase() }}.")
             o.write(b)
         }
     }
 
     private fun precies(n: Int): ByteArray {
         val b = ByteArray(n); var i = 0
-        while (i < n) { val x = ein.read(b, i, n - i); if (x < 0) throw RtspFout("De deurbel heeft de verbinding verbroken."); i += x }
+        while (i < n) { val x = ein.read(b, i, n - i); if (x < 0) throw RtspFout("$wie heeft de verbinding verbroken."); i += x }
         return b
     }
 }
@@ -185,8 +187,26 @@ object Rtp {
     ) + data
 }
 
+/** Maakt van RTP-pakketten hele beelden voor de videochip. */
+interface Beelden {
+    val mime: String
+    /** De stukjes die de videochip vooraf nodig heeft, of null als ze er nog niet zijn. */
+    val vooraf: List<ByteArray>?
+    fun pakket(p: ByteArray): Pair<ByteArray, Boolean>?
+
+    companion object {
+        fun voor(s: Spoor): Beelden? = when (s.codec) {
+            "H264" -> H264(s.fmtp["sprop-parameter-sets"])
+            "H265", "HEVC" -> H265(listOfNotNull(s.fmtp["sprop-vps"], s.fmtp["sprop-sps"], s.fmtp["sprop-pps"]).joinToString(","))
+            else -> null
+        }
+    }
+}
+
 /** Zet RTP-pakketten om in hele H.264-beelden (Annex B). Beelden met een gat worden overgeslagen tot het volgende sleutelbeeld. */
-class H264(sprop: String?) {
+class H264(sprop: String?) : Beelden {
+    override val mime = "video/avc"
+    override val vooraf get() = sps?.let { s -> pps?.let { listOf(KOP + s, KOP + it) } }
     var sps: ByteArray? = null; private set
     var pps: ByteArray? = null; private set
     private val beeld = ByteArrayOutputStream()
@@ -204,7 +224,7 @@ class H264(sprop: String?) {
     }
 
     /** Geeft een compleet beeld en of het een sleutelbeeld is, of null als er nog pakketten volgen. */
-    fun pakket(p: ByteArray): Pair<ByteArray, Boolean>? {
+    override fun pakket(p: ByteArray): Pair<ByteArray, Boolean>? {
         val r = Rtp.inhoud(p) ?: return null
         val nr = Rtp.volgnr(p)
         if (vorige >= 0 && nr != (vorige + 1) and 0xFFFF) { wachtOpSleutel = true; beeld.reset(); stuk.reset(); sleutel = false }
@@ -220,6 +240,53 @@ class H264(sprop: String?) {
                 if (stuk.size() > 0) { stuk.write(p, b + 2, e - b - 2); if (fu and 0x40 != 0) { nal(stuk.toByteArray()); stuk.reset() } }
             }
             else -> t
+        }
+        if (!Rtp.merk(p) || beeld.size() == 0) return null
+        val uit = beeld.toByteArray(); val s = sleutel
+        beeld.reset(); sleutel = false
+        if (s) wachtOpSleutel = false
+        return if (wachtOpSleutel) null else uit to s
+    }
+}
+
+private val KOP = byteArrayOf(0, 0, 0, 1)
+
+/** Hetzelfde voor H.265, dat veel nieuwere camera's gebruiken (RFC 7798). */
+class H265(sprop: String?) : Beelden {
+    override val mime = "video/hevc"
+    private val sets = arrayOfNulls<ByteArray>(3)
+    override val vooraf get() = if (sets.any { it == null }) null else listOf(sets.fold(ByteArray(0)) { a, b -> a + KOP + b!! })
+    private val beeld = ByteArrayOutputStream()
+    private val stuk = ByteArrayOutputStream()
+    private var sleutel = false
+    private var wachtOpSleutel = true
+    private var vorige = -1
+
+    init { sprop?.split(",")?.filter { it.isNotBlank() }?.forEach { runCatching { nal(Base64.getDecoder().decode(it.trim())) } }; beeld.reset(); sleutel = false }
+
+    private fun soort(b: Byte) = (b.toInt() shr 1) and 63
+    private fun nal(n: ByteArray) {
+        if (n.size < 2) return
+        when (val s = soort(n[0])) { in 32..34 -> sets[s - 32] = n; in 16..21 -> sleutel = true }
+        beeld.write(KOP); beeld.write(n)
+    }
+
+    override fun pakket(p: ByteArray): Pair<ByteArray, Boolean>? {
+        val r = Rtp.inhoud(p) ?: return null
+        val nr = Rtp.volgnr(p)
+        if (vorige >= 0 && nr != (vorige + 1) and 0xFFFF) { wachtOpSleutel = true; beeld.reset(); stuk.reset(); sleutel = false }
+        vorige = nr
+        val b = r.first; val e = r.last + 1
+        if (e - b < 3) return null
+        when (soort(p[b])) {
+            48 -> { var i = b + 2
+                while (i + 2 <= e) { val n = ((p[i].toInt() and 255) shl 8) or (p[i + 1].toInt() and 255); i += 2; if (n == 0 || i + n > e) break; nal(p.copyOfRange(i, i + n)); i += n } }
+            49 -> {
+                val fu = p[b + 2].toInt()
+                if (fu and 0x80 != 0) { stuk.reset(); stuk.write((p[b].toInt() and 0x81) or ((fu and 63) shl 1)); stuk.write(p[b + 1].toInt()) }
+                if (stuk.size() > 0) { stuk.write(p, b + 3, e - b - 3); if (fu and 0x40 != 0) { nal(stuk.toByteArray()); stuk.reset() } }
+            }
+            else -> nal(p.copyOfRange(b, e))
         }
         if (!Rtp.merk(p) || beeld.size() == 0) return null
         val uit = beeld.toByteArray(); val s = sleutel

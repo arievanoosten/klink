@@ -70,6 +70,10 @@ data class Keuze(val id: String, val naam: String, val uitleg: String)
 /** Startscherm, koppelen in vier stappen en instellingen. */
 class MainActivity : ComponentActivity() {
     private lateinit var o: Opslag
+    private var klinken by mutableStateOf(listOf<Optie>())
+    private var bronnen by mutableStateOf(listOf<Bron>())
+    private var startBeeld by mutableStateOf(Bron.DEURBEL)
+    private var wisVraag by mutableStateOf<String?>(null)
     private var scherm by mutableStateOf("start")
     private var stap by mutableStateOf(1)
     private var bezig by mutableStateOf(false)
@@ -98,14 +102,51 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
-        o = Opslag(this)
+        open(vraagt(intent) ?: Klinken.gekozen(this))
         if (!o.klaar) scherm = "koppelen"
         // Stil zoeken bij het openen: zonder internet is er gewoon geen updateknop.
         lifecycleScope.launch { try { nieuw = Update.zoek(this@MainActivity) } catch (e: HaFout) { } }
-        slot = o.slot; contact = o.contact; metCode = o.metCode; deur = Deur(o, lifecycleScope)
-        setContent { Thema { Box(Modifier.fillMaxSize().background(Kleur.grond)) {
-            when { inloggen -> Inlog(); scherm == "koppelen" -> Koppelen(); scherm == "instellingen" -> Instellingen(); else -> Start() }
-        } } }
+        setContent { Thema { Box(Modifier.fillMaxSize().background(Kleur.grond)) { key(kenmerk) {
+            when { inloggen -> Inlog(); scherm == "koppelen" -> Koppelen(); scherm == "instellingen" -> Instellingen(); scherm == "camera" -> CameraToevoegen(); else -> Start() }
+        } } } }
+    }
+
+    /** Alles op dit scherm hoort bij één klink. Dit wisselt naar een andere, of naar een nieuwe die nog gekoppeld wordt. */
+    private var kenmerk by mutableStateOf("")
+    private fun open(id: String) {
+        val liep = ::deur.isInitialized
+        if (liep) { deur.stop(); bode?.sluit(); bode = null }
+        o = Opslag(this, id); deur = Deur(o, lifecycleScope)
+        if (id in Klinken.lijst(this)) Klinken.kies(this, id)
+        slot = o.slot; contact = o.contact; metCode = o.metCode; bronnen = o.bronnen; startBeeld = o.startBeeld
+        volumes = Volumes(null, null); praattest = null; wisVraag = null; paneel = Paneel.GESPREK; sloten = null; contacten = null
+        leesKlinken(); kenmerk = id
+        if (liep && zichtbaar) deur.begin()
+    }
+
+    private fun leesKlinken() { klinken = Klinken.lijst(this).map { Optie(it, Opslag(this, it).naam, it == o.id) } }
+
+    /** Bezig met een slot of een opdracht: dan niet van deur wisselen, anders komt de uitslag bij de verkeerde. */
+    private fun wissel(id: String) { if (id != o.id && !bezig && !deur.opening && !deur.sluit) { fout = null; open(id) } }
+
+    /** De klink van een aangetikte melding. */
+    private fun vraagt(i: Intent) = i.getStringExtra("klink")?.takeIf { it in Klinken.lijst(this) }
+
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); vraagt(i)?.let { if (scherm == "start") wissel(it) } }
+
+    private fun nieuweKlink() { fout = null; open(Klinken.nieuwId(this)); stap = 1; scherm = "koppelen" }
+
+    private fun wisKlink() = doe {
+        if (o.toestel.isNotEmpty() && o.verversToken != null) metHa { it.wisAutomation(Oproep.automationId(o)) }
+        Klinken.wis(this, o.id)
+        open(Klinken.gekozen(this)); scherm = "start"
+    }
+
+    /** Stopt het koppelen. Een klink die nog niet af is, laat niets achter. */
+    private fun stopKoppelen() {
+        fout = null
+        if (o.id !in Klinken.lijst(this)) { Klinken.wis(this, o.id); open(Klinken.gekozen(this)) }
+        scherm = "instellingen"
     }
 
     override fun onResume() { super.onResume(); tik++ }
@@ -219,7 +260,9 @@ class MainActivity : ComponentActivity() {
         val stand = deur.stand
         StartScherm(o.naam, stand.zin.ifEmpty { null } ?: if (staat == null) "Klaar voor bezoek" else if (staat == "Beeld ophalen") "Verbinden met de deurbel" else "Deurbel niet bereikbaar", laatst, nieuw?.let { updateTekst() }, Update.melding ?: deur.melding ?: fout, bezig,
             if (slot.isEmpty()) null else ({ DeurKnoppen(stand, deur.sluit, deur.vraagtToch, Kleur.veld, deur::opSlot, { deur.melding = null; naar(Paneel.KLINK) }) }),
-            { LiveBeeld(zichtbaar, staat) { staat = it } }, { startActivity(OproepActivity.intent(this, "kijken")) }, { startActivity(OproepActivity.intent(this, "praten")) }, { fout = null; scherm = "instellingen" }, ::werkBij)
+            { bronnen.firstOrNull { it.id == startBeeld }.let { b -> key(b?.id) { LiveBeeld(zichtbaar, staat, b) { staat = it } } } },
+            { startActivity(OproepActivity.intent(this, "kijken", o.id, startBeeld)) }, { startActivity(OproepActivity.intent(this, "praten", o.id, startBeeld)) }, { fout = null; scherm = "instellingen" }, ::werkBij,
+            klinken, ::wissel, listOf(Optie(Bron.DEURBEL, "Deurbel", bronnen.none { it.id == startBeeld })) + bronnen.map { Optie(it.id, it.naam, it.id == startBeeld) }, { startBeeld = it; o.startBeeld = it })
         DeurOver(paneel, code, deur.opening, "Terug", ::naar) { deur.open { paneel = if (it) Paneel.OPEN else Paneel.GESPREK } }
     }
 
@@ -233,18 +276,12 @@ class MainActivity : ComponentActivity() {
 
     /** Stil beeld van de deur, alleen zolang dit scherm open is. [staat] is leeg als er beeld is. */
     @Composable
-    private fun LiveBeeld(aan: Boolean, staat: String?, meld: (String?) -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) {
+    private fun LiveBeeld(aan: Boolean, staat: String?, bron: Bron?, meld: (String?) -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) {
         var vlak by remember { mutableStateOf<Surface?>(null) }
-        BeeldKader(Modifier.fillMaxSize(), 4f / 3f, slepen = false) {
-            AndroidView({ c -> TextureView(c).apply { surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(t: SurfaceTexture, b: Int, h: Int) { vlak = Surface(t) }
-                override fun onSurfaceTextureSizeChanged(t: SurfaceTexture, b: Int, h: Int) {}
-                override fun onSurfaceTextureUpdated(t: SurfaceTexture) {}
-                override fun onSurfaceTextureDestroyed(t: SurfaceTexture): Boolean { vlak = null; return true }
-            } } }, Modifier.fillMaxSize())
-        }
+        var maat by remember { mutableFloatStateOf(if (bron == null) 4f / 3f else 16f / 9f) }
+        BeeldKader(Modifier.fillMaxSize(), maat, slepen = false) { BeeldVlak { vlak = it } }
         DisposableEffect(vlak, aan) {
-            val v = vlak; val k = if (v != null && aan) Kijker(o, v, { meld(null) }, { meld(it) }).also { meld("Beeld ophalen"); it.start() } else null
+            val v = vlak; val k = if (v != null && aan) Kijker(o, v, { maat = it; meld(null) }, { meld(it) }, bron).also { meld("Beeld ophalen"); it.start() } else null
             onDispose { k?.sluit() }
         }
         if (staat != null) Column(Modifier.fillMaxSize().background(Kleur.vlak).padding(30.dp, 24.dp, 30.dp, 70.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
@@ -294,22 +331,24 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Koppelen() {
-        BackHandler(stap > 1 || o.klaar) { fout = null; if (stap > 1) stap-- else scherm = "instellingen" }
+        BackHandler(stap > 1 || o.klaar || o.id !in Klinken.lijst(this)) { fout = null; if (stap > 1) stap-- else stopKoppelen() }
         when (stap) {
             1 -> Blad("Waar is je deurbel?", "Je vindt het adres in de Reolink-app, bij de netwerkinformatie. Log in met de deurbel zelf, niet met je Reolink-account.", 1) {
                 var adres by remember { mutableStateOf(o.deurbel) }
                 var wie by remember { mutableStateOf(o.gebruiker) }
                 var ww by remember { mutableStateOf("") }
-                var naam by remember { mutableStateOf(o.naam) }
+                var naam by remember { mutableStateOf(if (o.id in Klinken.lijst(this@MainActivity)) o.naam else "") }
                 Veld("IP-adres van de deurbel", adres, { adres = it }, KeyboardType.Uri, voorbeeld = "192.168.1.50")
                 Veld("Gebruikersnaam", wie, { wie = it })
                 Veld("Wachtwoord", ww, { ww = it }, KeyboardType.Password, true)
-                Veld("Naam van deze deur", naam, { naam = it.take(24) })
+                Veld("Naam van deze deur", naam, { naam = it.take(24) }, voorbeeld = "Voordeur")
                 Knop(if (bezig) "Verbinden…" else "Verbinden", aan = !bezig) {
                     val h = adres.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
                     if (!Regex("[A-Za-z0-9.-]+").matches(h) || ww.isEmpty()) fout = "Vul het IP-adres en het wachtwoord van de deurbel in."
                     else { o.deurbel = h; o.gebruiker = wie.trim(); o.wachtwoord = ww; o.naam = naam.ifBlank { "Voordeur" }
-                        doe { val s = Reolink(o, koppelen = true).koppel(); if ("praten" !in s) throw HaFout("De deurbel werkt, maar biedt geen terugpraten aan ($s)."); stap = 2 } }
+                        doe { val s = Reolink(o, koppelen = true).koppel(); if ("praten" !in s) throw HaFout("De deurbel werkt, maar biedt geen terugpraten aan ($s).")
+                            // Bij een volgende klink is deze telefoon al ingelogd bij Home Assistant.
+                            stap = if (o.klaar || o.verversToken == null) 2 else try { zoek(); 3 } catch (e: HaFout) { 2 } } }
                 }
             }
             2 -> Blad("Laat je telefoon rinkelen", "Home Assistant wekt je telefoon als er wordt aangebeld, en opent straks de deur. Beeld en geluid lopen er niet langs.", 2) {
@@ -331,7 +370,10 @@ class MainActivity : ComponentActivity() {
                 if (deurbellen.size > 1) { Kop("Welke deurbel?", 21, Modifier.padding(6.dp, 10.dp, 0.dp, 0.dp)); deurbellen.forEach { k -> Kaart(k, k == bel) { bel = k } } }
                 if (!sloten.isNullOrEmpty()) { Kop("Hoort er een slot bij deze deur?", 21, Modifier.padding(6.dp, 10.dp, 0.dp, 0.dp)); SlotKeuze() }
                 Knop(if (bezig) "Even geduld…" else "Verder", Modifier.padding(top = 6.dp), aan = !bezig && kies != null && bel != null) {
-                    doe { o.toestel = kies!!.id; o.knop = bel!!.id; metHa { h -> h.zetAutomation(Oproep.automationId(o), Oproep.automation(o)) }; stap = 4 }
+                    doe { o.toestel = kies!!.id; o.knop = bel!!.id; metHa { h -> h.zetAutomation(Oproep.automationId(o), Oproep.automation(o)) }
+                        // Pas nu bestaat een extra klink echt: vanaf hier kan de bel deze telefoon laten rinkelen.
+                        if (o.id !in Klinken.lijst(this@MainActivity)) { Klinken.voegToe(this@MainActivity, o.id); Klinken.kies(this@MainActivity, o.id); o.klaar = true }
+                        leesKlinken(); stap = 4 }
                 }
                 TekstKnop("Opnieuw zoeken", aan = !bezig) { doe { zoek() } }
             }
@@ -386,6 +428,41 @@ class MainActivity : ComponentActivity() {
             colors = SliderDefaults.colors(Kleur.koraal, Kleur.koraal, inactiveTrackColor = Kleur.veld, disabledThumbColor = Kleur.veld, disabledActiveTrackColor = Kleur.veld, disabledInactiveTrackColor = Kleur.veld))
     }
 
+    /** Een extra beeld bij deze deur. Pas bewaard als de camera echt beeld geeft. */
+    @Composable
+    private fun CameraToevoegen() {
+        BackHandler { fout = null; scherm = "instellingen" }
+        var merk by remember { mutableStateOf<Merk?>(null) }
+        var naam by remember { mutableStateOf("") }
+        var adres by remember { mutableStateOf("") }
+        var wie by remember { mutableStateOf("") }
+        var ww by remember { mutableStateOf("") }
+        Column(Modifier.fillMaxSize().background(Kleur.grond).verticalScroll(rememberScrollState()).systemBarsPadding().imePadding().padding(18.dp, 20.dp), Arrangement.spacedBy(11.dp)) {
+            Box(Modifier.size(50.dp).clip(CircleShape).background(Kleur.vlak).clickable { fout = null; scherm = "instellingen" }.semantics { contentDescription = "Terug" }, Alignment.Center) { Icoon(Teken.TERUG) }
+            Kop("Camera toevoegen", 38, Modifier.padding(6.dp, 8.dp, 0.dp, 0.dp))
+            Text("Alleen het beeld komt van deze camera. Geluid en praten blijven via de deurbel lopen.", Modifier.padding(6.dp, 0.dp, 6.dp, 8.dp), color = Kleur.zacht, fontSize = 17.sp)
+            fout?.let { Waarschuwing(it) }
+            Merk.entries.chunked(2).forEach { rij -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(9.dp)) {
+                rij.forEach { m -> Text(m.naam, Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Kleur.vlak).then(if (m == merk) Modifier.border(1.5.dp, Kleur.koraal, RoundedCornerShape(18.dp)) else Modifier)
+                    .clickable { merk = m; if (wie.isEmpty()) wie = "admin".takeIf { m == Merk.REOLINK || m == Merk.DAHUA || m == Merk.HIKVISION } ?: "" }.padding(16.dp, 15.dp), fontWeight = FontWeight(600)) }
+                if (rij.size == 1) Spacer(Modifier.weight(1f))
+            } }
+            merk?.let { m ->
+                Veld("Naam", naam, { naam = it.take(18) }, voorbeeld = "Oprit")
+                if (m == Merk.ANDER) Veld("RTSP-adres", adres, { adres = it }, KeyboardType.Uri, voorbeeld = "rtsp://192.168.1.51:554/stream2")
+                else Veld("IP-adres van de camera", adres, { adres = it }, KeyboardType.Uri, voorbeeld = "192.168.1.51")
+                Veld("Gebruikersnaam", wie, { wie = it })
+                Veld("Wachtwoord", ww, { ww = it }, KeyboardType.Password, true)
+                Knop(if (bezig) "Beeld controleren…" else "Controleren en toevoegen", aan = !bezig) {
+                    val id = generateSequence(1) { it + 1 }.map { "b$it" }.first { x -> bronnen.none { it.id == x } }
+                    val nieuw = m.bron(id, naam.trim().ifEmpty { "Camera" }, adres, wie.trim(), ww)
+                    if (nieuw == null) fout = if (m == Merk.ANDER) "Vul een adres in dat met rtsp:// begint." else "Vul het IP-adres van de camera in."
+                    else doe { testBron(nieuw.first, nieuw.second); o.voegBronToe(nieuw.first, nieuw.second); bronnen = o.bronnen; scherm = "instellingen" }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun Instellingen() {
         BackHandler { fout = null; scherm = "start" }
@@ -395,12 +472,23 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(Kleur.grond).verticalScroll(rememberScrollState()).systemBarsPadding().padding(18.dp, 20.dp)) {
             Box(Modifier.size(50.dp).clip(CircleShape).background(Kleur.vlak).clickable { fout = null; scherm = "start" }.semantics { contentDescription = "Terug" }, Alignment.Center) { Icoon(Teken.TERUG) }
             Kop("Instellingen", 38, Modifier.padding(6.dp, 18.dp, 0.dp, 0.dp))
+            if (klinken.size > 1) Text("Van ${o.naam}", Modifier.padding(6.dp, 4.dp, 0.dp, 0.dp), color = Kleur.zacht, fontSize = 17.sp)
             fout?.let { Waarschuwing(it, Modifier.padding(top = 16.dp)) }
             if (nieuw != null) { Spacer(Modifier.height(16.dp)); UpdateKnop() }
             Groep("Wat de bezoeker merkt") {
                 Schuif("Jouw stem", volumes.spreek, { volumes = volumes.copy(spreek = it) }) { o.stemVolume = it; Reolink(o).zet(spreek = it) }
                 Schuif("Geluid van de belknop", volumes.bel, { volumes = volumes.copy(bel = it) }) { Reolink(o).zet(bel = it) }
                 Regel("Praten testen", praattest ?: "Laat drie keer dingdong uit de deurbel komen. Ga zelf bij de deur luisteren.", false) { testPraten() }
+            }
+            Groep("Beeld") {
+                Regel("Deurbel", "Geluid en praten lopen altijd via de deurbel", true, doe = null)
+                bronnen.forEach { b ->
+                    val weg = wisVraag == "bron" + b.id
+                    Regel(b.naam, if (weg) "Tik nog eens om deze camera te verwijderen" else "Camera op ${b.host}", !weg, if (weg) Modifier.background(Kleur.geelVlak) else Modifier) {
+                        if (weg) { o.wisBron(b); bronnen = o.bronnen; startBeeld = o.startBeeld; wisVraag = null } else wisVraag = "bron" + b.id
+                    }
+                }
+                if (bronnen.size < Bron.MEEST) Regel("Camera toevoegen", "Nog een beeld bij deze deur", false) { fout = null; wisVraag = null; scherm = "camera" }
             }
             Groep("De deur") {
                 Regel("Slot", if (slot.isEmpty()) "Nog geen slot gekozen. Tik om er een te kiezen." else o.slotNaam, slot.isNotEmpty()) { kiest = !kiest; if (kiest) doe { sloten = metHa { leesSloten(it) } } }
@@ -420,6 +508,14 @@ class MainActivity : ComponentActivity() {
                 if (slot.isNotEmpty()) {
                     Regel("Openen met de klink", "Omlaag duwen en even vasthouden", !metCode) { metCode = false; o.metCode = false }
                     Regel("Openen met een code", "Vier cijfers overtypen die in beeld staan", metCode) { metCode = true; o.metCode = true }
+                }
+            }
+            Groep("Klinken") {
+                klinken.forEach { k -> Regel(k.naam, if (k.aan) "Hierboven staan de instellingen van deze deur" else "", k.aan) { wissel(k.id) } }
+                Regel("Klink toevoegen", "Voor een andere deur met een eigen deurbel", false) { if (!bezig) nieuweKlink() }
+                if (klinken.size > 1) {
+                    val weg = wisVraag == "klink"
+                    Regel("${o.naam} verwijderen", if (weg) "Tik nog eens om deze klink van je telefoon te halen" else "", false, if (weg) Modifier.background(Kleur.geelVlak) else Modifier) { if (weg) wisKlink() else wisVraag = "klink" }
                 }
             }
             Groep("Deze telefoon") {

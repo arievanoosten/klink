@@ -22,17 +22,30 @@ import kotlin.random.Random
 
 private val hoofd = Handler(Looper.getMainLooper())
 
-private fun uitleg(e: Throwable) = when (e) {
+private fun uitleg(e: Throwable, wat: String = "de deurbel") = when (e) {
     is RtspFout -> e.message!!
-    is ConnectException, is SocketTimeoutException, is java.net.NoRouteToHostException -> "De deurbel is niet bereikbaar. Zet buitenshuis je VPN aan en controleer of je bij het netwerk van de deurbel kunt."
-    else -> "De verbinding met de deurbel is weggevallen."
+    is ConnectException, is SocketTimeoutException, is java.net.NoRouteToHostException -> "${wat.replaceFirstChar { it.uppercase() }} is niet bereikbaar. Zet buitenshuis je VPN aan en controleer of je bij het netwerk van $wat kunt."
+    else -> "De verbinding met $wat is weggevallen."
 }
 
 private fun rtsp(o: Opslag) = Rtsp(o.deurbel, 554, "h264Preview_01_sub", o.gebruiker, o.wachtwoord ?: "")
 
-/** Beeld en geluid van de deurbel, rechtstreeks. Beelden gaan zonder wachtrij naar het scherm, zodat de vertraging klein blijft. */
-class Kijker(private val o: Opslag, private val vlak: Surface, private val bijBeeld: (Float) -> Unit, private val bijFout: (String) -> Unit) {
-    private val r = rtsp(o)
+fun rtsp(b: Bron, wachtwoord: String) = Rtsp(b.host, b.poort, b.pad, b.gebruiker, wachtwoord, "De camera")
+
+/** Kijkt of een camera antwoordt en beeld geeft dat deze app kent. */
+suspend fun testBron(b: Bron, wachtwoord: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val r = rtsp(b, wachtwoord)
+    try {
+        r.verbind()
+        val v = r.beschrijf(false).firstOrNull { it.soort == "video" } ?: throw HaFout("De camera antwoordt, maar stuurt geen beeld.")
+        if (Beelden.voor(v) == null) throw HaFout("De camera stuurt beeld in ${v.codec}. Zet hem op H.264 of H.265.")
+    } catch (e: java.io.IOException) { throw HaFout(uitleg(e, "de camera")) } finally { r.sluit() }
+}
+
+/** Beeld en geluid van de deurbel, of alleen het beeld van [bron], rechtstreeks. Beelden gaan zonder wachtrij naar het scherm, zodat de vertraging klein blijft. */
+class Kijker(o: Opslag, private val vlak: Surface, private val bijBeeld: (Float) -> Unit, private val bijFout: (String) -> Unit, private val bron: Bron? = null) {
+    private val r = if (bron == null) rtsp(o) else rtsp(bron, o.bronWachtwoord(bron))
+    private val wat = if (bron == null) "de deurbel" else "de camera"
     @Volatile private var dicht = false
     @Volatile var geluidAan = false
     private var video: MediaCodec? = null
@@ -42,19 +55,18 @@ class Kijker(private val o: Opslag, private val vlak: Surface, private val bijBe
         try {
             r.verbind()
             val sporen = r.beschrijf(false)
-            val v = sporen.firstOrNull { it.soort == "video" } ?: throw RtspFout("De deurbel stuurt geen beeld.")
-            if (v.codec != "H264") throw RtspFout("De deurbel stuurt beeld in ${v.codec}; de app kent alleen H264.")
-            val a = sporen.firstOrNull { it.soort == "audio" && !it.terug && it.codec in listOf("MPEG4-GENERIC", "PCMU", "PCMA") }
+            val v = sporen.firstOrNull { it.soort == "video" } ?: throw RtspFout("Er komt geen beeld van $wat.")
+            val h = Beelden.voor(v) ?: throw RtspFout("Het beeld van $wat is in ${v.codec}. De app kent alleen H.264 en H.265.")
+            val a = if (bron != null) null else sporen.firstOrNull { it.soort == "audio" && !it.terug && it.codec in listOf("MPEG4-GENERIC", "PCMU", "PCMA") }
             val kv = r.kies(v, 0)
             a?.let { r.kies(it, 2); klank = Klank(it) }
             r.speel(false)
-            val h = H264(v.fmtp["sprop-parameter-sets"])
             r.lees { k, p ->
                 if (dicht) return@lees
                 if (k == kv) h.pakket(p)?.let { (beeld, _) -> toon(h, beeld) } else klank?.pakket(p, geluidAan)
             }
         } catch (e: Throwable) {
-            if (!dicht) hoofd.post { if (!dicht) bijFout(uitleg(e)) }
+            if (!dicht) hoofd.post { if (!dicht) bijFout(uitleg(e, wat)) }
         } finally {
             r.sluit()
             runCatching { video?.stop() }; runCatching { video?.release() }
@@ -63,14 +75,15 @@ class Kijker(private val o: Opslag, private val vlak: Surface, private val bijBe
     }
 
     private val info = MediaCodec.BufferInfo()
-    private fun toon(h: H264, beeld: ByteArray) {
+    private fun toon(h: Beelden, beeld: ByteArray) {
         val c = video ?: run {
-            val sps = h.sps ?: return; val pps = h.pps ?: return
-            val f = MediaFormat.createVideoFormat("video/avc", 640, 480)
-            f.setByteBuffer("csd-0", ByteBuffer.wrap(byteArrayOf(0, 0, 0, 1) + sps)); f.setByteBuffer("csd-1", ByteBuffer.wrap(byteArrayOf(0, 0, 0, 1) + pps))
+            val vooraf = h.vooraf ?: return
+            val f = MediaFormat.createVideoFormat(h.mime, 640, 480)
+            vooraf.forEachIndexed { k, d -> f.setByteBuffer("csd-$k", ByteBuffer.wrap(d)) }
+            f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2_000_000) // een groot beeld past niet in de standaardmaat
             if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             f.setInteger(MediaFormat.KEY_PRIORITY, 0)
-            MediaCodec.createDecoderByType("video/avc").also { it.configure(f, vlak, null, 0); it.start(); video = it }
+            (try { MediaCodec.createDecoderByType(h.mime) } catch (e: Exception) { throw RtspFout("Deze telefoon kan het beeld van $wat niet tonen (${h.mime}).") }).also { it.configure(f, vlak, null, 0); it.start(); video = it }
         }
         val i = c.dequeueInputBuffer(50_000)
         if (i >= 0) { c.getInputBuffer(i)!!.apply { clear(); put(beeld) }; c.queueInputBuffer(i, 0, beeld.size, System.nanoTime() / 1000, 0) }
