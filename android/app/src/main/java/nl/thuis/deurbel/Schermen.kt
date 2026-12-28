@@ -75,10 +75,10 @@ fun DeurRaam(m: Modifier, beeld: @Composable () -> Unit) = BoxWithConstraints(m.
     val e = maxWidth / 42f
     Box(Modifier.padding(e * 2f).fillMaxSize().drawBehind {
         val p = deurPad(size); val b = e.toPx()
-        translate(0f, b * 1.6f) { drawPath(p, Color(0x33A52F15), style = Stroke(b * 3.6f, join = StrokeJoin.Round)) }
-        drawPath(p, Color.White, style = Stroke(b * 3.4f, join = StrokeJoin.Round)); drawPath(p, Color.White)
+        translate(0f, b * 1.6f) { drawPath(p, Color(0x66000000), style = Stroke(b * 3.6f, join = StrokeJoin.Round)) }
+        drawPath(p, Kleur.veld, style = Stroke(b * 3.4f, join = StrokeJoin.Round)); drawPath(p, Kleur.veld)
     }) {
-        Box(Modifier.fillMaxSize().clip(DeurVorm).background(Kleur.pruim)) { beeld() }
+        Box(Modifier.fillMaxSize().clip(DeurVorm).background(Kleur.vlak)) { beeld() }
         Canvas(Modifier.fillMaxSize()) {
             val b = e.toPx(); fun o(x: Float, y: Float) = Offset((x - 35) * b, (y - 27) * b)
             drawCircle(Color.White, 2.5f * b, o(68.8f, 62f))
@@ -97,18 +97,18 @@ fun DeurKnoppen(d: DeurStand, bezig: Boolean, toch: Boolean, vlak: Color, opSlot
         Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically
     ) { Icoon(icoon, Modifier.size(25.dp), op); Kop(kop, 18, kleur = op) }
     when {
-        bezig -> tegel("Gaat op slot…", Teken.SLOT, vlak, Kleur.pruim, null)
-        toch -> tegel("Toch op slot?", Teken.SLOT, Kleur.geel, Kleur.pruim, opSlot)
-        d.opSlot -> tegel("Op slot", Teken.JA, Kleur.groen, Color.White, null)
-        else -> tegel("Afsluiten", Teken.SLOT_OPEN, vlak, Kleur.pruim, opSlot)
+        bezig -> tegel("Gaat op slot…", Teken.SLOT, vlak, Kleur.tekst, null)
+        toch -> tegel("Toch op slot?", Teken.SLOT, Kleur.geel, Kleur.grond, opSlot)
+        d.opSlot -> tegel("Op slot", Teken.JA, vlak, Kleur.goed, null)
+        else -> tegel("Afsluiten", Teken.SLOT_OPEN, vlak, Kleur.tekst, opSlot)
     }
-    tegel("Openen", Teken.KLINK, Kleur.koraal, Kleur.pruim, openen)
+    tegel("Openen", Teken.KLINK, Kleur.koraal, Kleur.grond, openen)
 }
 
-/** Het witte vlak met de deurklink of de code, onderaan elk scherm waar de deur open kan. */
+/** Het vlak met de deurklink of de code, onderaan elk scherm waar de deur open kan. */
 @Composable
 fun DeurPaneel(paneel: Paneel, code: String, opening: Boolean, naar: (Paneel) -> Unit, open: () -> Unit, m: Modifier = Modifier) = Column(
-    m.fillMaxWidth().background(Color.White, RoundedCornerShape(34.dp, 34.dp, 0.dp, 0.dp)).pointerInput(Unit) {}.navigationBarsPadding().padding(22.dp, 24.dp, 22.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally
+    m.fillMaxWidth().background(Kleur.vlak, RoundedCornerShape(34.dp, 34.dp, 0.dp, 0.dp)).pointerInput(Unit) {}.navigationBarsPadding().padding(22.dp, 24.dp, 22.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally
 ) {
     if (paneel == Paneel.KLINK) Klinken(opening, open) else Code(code, opening, open)
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
@@ -120,7 +120,7 @@ fun DeurPaneel(paneel: Paneel, code: String, opening: Boolean, naar: (Paneel) ->
 /** Legt het openen van de deur over een ander scherm heen. */
 @Composable
 fun DeurOver(paneel: Paneel, code: String, opening: Boolean, terugNaar: String, naar: (Paneel) -> Unit, open: () -> Unit) {
-    if (paneel == Paneel.KLINK || paneel == Paneel.CODE) Box(Modifier.fillMaxSize().background(Kleur.pruim.copy(alpha = .55f)).clickable(null, null) { if (!opening) naar(Paneel.GESPREK) }, Alignment.BottomCenter) {
+    if (paneel == Paneel.KLINK || paneel == Paneel.CODE) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable(null, null) { if (!opening) naar(Paneel.GESPREK) }, Alignment.BottomCenter) {
         DeurPaneel(paneel, code, opening, naar, open)
     }
     if (paneel == Paneel.OPEN) OpenScherm(terugNaar) { naar(Paneel.GESPREK) }
@@ -130,32 +130,32 @@ fun DeurOver(paneel: Paneel, code: String, opening: Boolean, terugNaar: String, 
 fun StartScherm(
     naam: String, status: String, laatst: Bezoek?, update: String?, fout: String?, bezig: Boolean,
     deur: (@Composable () -> Unit)?, beeld: @Composable () -> Unit, kijk: () -> Unit, praat: () -> Unit, instellingen: () -> Unit, werkBij: () -> Unit,
-) = Column(Modifier.fillMaxSize().background(Kleur.koraal).systemBarsPadding()) {
+) = Column(Modifier.fillMaxSize().background(Kleur.grond).systemBarsPadding()) {
     Row(Modifier.fillMaxWidth().padding(26.dp, 22.dp, 20.dp, 0.dp), Arrangement.SpaceBetween) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) { Kop(naam, 42); Text(status, fontWeight = FontWeight(500)) }
-        Box(Modifier.size(50.dp).clip(CircleShape).background(Kleur.pruim.copy(alpha = .1f)).clickable(onClick = instellingen).semantics { contentDescription = "Instellingen" }, Alignment.Center) { Icoon(Teken.TAND) }
+        Column(Modifier.weight(1f).padding(end = 12.dp)) { Kop(naam, 42); Text(status, color = Kleur.zacht, fontWeight = FontWeight(500)) }
+        Box(Modifier.size(50.dp).clip(CircleShape).background(Kleur.vlak).clickable(onClick = instellingen).semantics { contentDescription = "Instellingen" }, Alignment.Center) { Icoon(Teken.TAND) }
     }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) {
         val b = minOf(maxWidth * .76f, maxHeight * 42f / 60f)
         DeurRaam(Modifier.width(b).clickable(null, null, onClick = kijk), beeld)
     }
-    Column(Modifier.padding(12.dp).fillMaxWidth().background(Color.White, RoundedCornerShape(32.dp)).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(12.dp).fillMaxWidth().background(Kleur.vlak, RoundedCornerShape(32.dp)).padding(16.dp), Arrangement.spacedBy(12.dp)) {
         fout?.let { Waarschuwing(it) }
-        update?.let { Knop(it, vlak = Kleur.geel, op = Kleur.pruim, aan = !bezig, doe = werkBij) }
+        update?.let { Knop(it, vlak = Kleur.veld, op = Kleur.koraal, aan = !bezig, doe = werkBij) }
         deur?.invoke()
         Knop("Praten met de bezoeker", icoon = Teken.MIC, doe = praat)
         if (laatst != null) Row(Modifier.fillMaxWidth().padding(4.dp, 2.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Kleur.blos), Alignment.Center) {
+            Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Kleur.veld), Alignment.Center) {
                 if (laatst.foto != null) Image(laatst.foto, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Icoon(Teken.BEL)
             }
-            Column { Text(laatst.wanneer, fontWeight = FontWeight(600)); Text(if (laatst.opgenomen) "Aangebeld en opgenomen" else "Aangebeld, niet opgenomen") }
+            Column { Text(laatst.wanneer, fontWeight = FontWeight(600)); Text(if (laatst.opgenomen) "Aangebeld en opgenomen" else "Aangebeld, niet opgenomen", color = Kleur.zacht) }
         }
     }
 }
 
 /** Vult het vlak met het camerabeeld. Slepen laat de zijkanten zien, tikken het hele beeld. */
 @Composable
-fun BeeldKader(m: Modifier, verhouding: Float, slepen: Boolean = true, beeld: @Composable () -> Unit) = BoxWithConstraints(m.clipToBounds().background(Kleur.pruim), Alignment.Center) {
+fun BeeldKader(m: Modifier, verhouding: Float, slepen: Boolean = true, beeld: @Composable () -> Unit) = BoxWithConstraints(m.clipToBounds().background(Kleur.grond), Alignment.Center) {
     var heel by remember { mutableStateOf(false) }
     var schuif by remember { mutableFloatStateOf(0f) }
     val breed = if (heel) maxWidth else maxOf(maxWidth, maxHeight * verhouding)
@@ -168,14 +168,14 @@ fun BeeldKader(m: Modifier, verhouding: Float, slepen: Boolean = true, beeld: @C
 
 @Composable
 private fun Melding(t: String?, knop: String?, doe: () -> Unit) {
-    if (t != null) Column(Modifier.padding(28.dp).background(Color.White, RoundedCornerShape(26.dp)).padding(20.dp, 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+    if (t != null) Column(Modifier.padding(28.dp).background(Kleur.vlak, RoundedCornerShape(26.dp)).padding(20.dp, 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
         Text(t, textAlign = TextAlign.Center, fontWeight = FontWeight(500)); if (knop != null) Knop(knop, hoogte = 52.dp, doe = doe)
     }
 }
 
 /** Eén beeldvlak onder zowel de oproep als het gesprek, zodat het beeld bij het opnemen gewoon doorloopt. */
 @Composable
-fun MetBeeld(verhouding: Float, beeld: @Composable () -> Unit, inhoud: @Composable (hoogte: (Int) -> Unit) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(Kleur.pruim)) {
+fun MetBeeld(verhouding: Float, beeld: @Composable () -> Unit, inhoud: @Composable (hoogte: (Int) -> Unit) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(Kleur.grond)) {
     var px by remember { mutableIntStateOf(0) }
     val h = with(LocalDensity.current) { if (px > 0) px.toDp() else maxHeight * .74f }
     BeeldKader(Modifier.fillMaxWidth().height(h), verhouding, beeld = beeld)
@@ -188,8 +188,8 @@ fun OproepScherm(
     deur: (@Composable () -> Unit)?, opnieuw: () -> Unit, zeg: (String) -> Unit, weiger: () -> Unit, neemOp: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxWidth().fillMaxHeight(.74f)) {
-        Box(Modifier.fillMaxWidth().height(230.dp).background(Brush.verticalGradient(listOf(Kleur.pruim.copy(alpha = .86f), Kleur.pruim.copy(alpha = 0f)))))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).background(Brush.verticalGradient(listOf(Kleur.pruim.copy(alpha = 0f), Kleur.pruim))))
+        Box(Modifier.fillMaxWidth().height(230.dp).background(Brush.verticalGradient(listOf(Kleur.grond.copy(alpha = .86f), Kleur.grond.copy(alpha = 0f)))))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).background(Brush.verticalGradient(listOf(Kleur.grond.copy(alpha = 0f), Kleur.grond))))
         Box(Modifier.align(Alignment.Center)) { Melding(fout ?: wacht, if (fout != null) "Opnieuw proberen" else null, opnieuw) }
     }
     Column(Modifier.fillMaxWidth().systemBarsPadding().padding(28.dp, 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -197,16 +197,16 @@ fun OproepScherm(
         Text("Er wordt aangebeld", Modifier.padding(top = 6.dp), color = Color.White, fontSize = 20.sp)
     }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp), Arrangement.spacedBy(16.dp)) {
-        if (gezegd != null) Text(gezegd, Modifier.padding(horizontal = 24.dp).background(Kleur.geel, RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp)).padding(16.dp, 13.dp), fontWeight = FontWeight(600))
+        if (gezegd != null) Text(gezegd, Modifier.padding(horizontal = 24.dp).background(Kleur.tekst, RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp)).padding(16.dp, 13.dp), color = Kleur.grond, fontWeight = FontWeight(600))
         else if (antwoorden.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp)) {
-            antwoorden.forEach { a -> Text(a, Modifier.clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp)).background(Color.White).clickable { zeg(a) }.padding(16.dp, 13.dp), fontWeight = FontWeight(600)) }
+            antwoorden.forEach { a -> Text(a, Modifier.clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp)).background(Kleur.veld).clickable { zeg(a) }.padding(16.dp, 13.dp), fontWeight = FontWeight(600)) }
         }
         if (deur != null) Box(Modifier.padding(horizontal = 24.dp)) { deur() }
         Row(Modifier.fillMaxWidth().padding(horizontal = 38.dp), Arrangement.SpaceBetween) {
             Rond("Weigeren", Teken.WEG, Kleur.rood, Color.White, 84.dp, doe = weiger)
             Box {
                 val t by rememberInfiniteTransition("bel").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), "bel")
-                Canvas(Modifier.matchParentSize()) { drawCircle(Color(0xFF6FE3B5), 42.dp.toPx() * (1 + t * .35f), Offset(size.width / 2, 48.dp.toPx()), 1 - t, Stroke(3.dp.toPx())) }
+                Canvas(Modifier.matchParentSize()) { drawCircle(Kleur.goed, 42.dp.toPx() * (1 + t * .35f), Offset(size.width / 2, 48.dp.toPx()), 1 - t, Stroke(3.dp.toPx())) }
                 Rond("Opnemen", Teken.OPNEMEN, Kleur.groen, Color.White, 84.dp, { schud(t) }, neemOp)
             }
         }
@@ -226,28 +226,28 @@ fun GesprekScherm(
     val onder = with(LocalDensity.current) { 34.dp.roundToPx() } // het beeld loopt door achter de ronde hoeken
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { hoogte(it.height + onder) }) {
-            Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Kleur.pruim.copy(alpha = .6f), Kleur.pruim.copy(alpha = 0f)))))
+            Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Kleur.grond.copy(alpha = .7f), Kleur.grond.copy(alpha = 0f)))))
             Row(Modifier.statusBarsPadding().fillMaxWidth().padding(22.dp, 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Kop(naam, 24, kleur = Color.White)
-                Text(tijd, Modifier.background(Kleur.pruim.copy(alpha = .7f), CircleShape).padding(13.dp, 5.dp), color = Color.White, fontWeight = FontWeight(600))
+                Text(tijd, Modifier.background(Kleur.grond.copy(alpha = .7f), CircleShape).padding(13.dp, 5.dp), color = Color.White, fontWeight = FontWeight(600))
             }
             Box(Modifier.align(Alignment.Center)) { Melding(fout ?: wacht, if (fout != null) "Opnieuw proberen" else null, opnieuw) }
         }
         val vorm = RoundedCornerShape(34.dp, 34.dp, 0.dp, 0.dp)
         if (paneel == Paneel.KLINK || paneel == Paneel.CODE) DeurPaneel(paneel, code, opening, naar, open)
         else Column(
-            Modifier.fillMaxWidth().background(Kleur.pruim, vorm).pointerInput(Unit) {}.navigationBarsPadding().padding(20.dp, 20.dp, 20.dp, 22.dp), Arrangement.spacedBy(18.dp)
+            Modifier.fillMaxWidth().background(Kleur.vlak, vorm).pointerInput(Unit) {}.navigationBarsPadding().padding(20.dp, 20.dp, 20.dp, 22.dp), Arrangement.spacedBy(18.dp)
         ) {
             strook?.let { s ->
-                Row(Modifier.fillMaxWidth().background(Kleur.geel, RoundedCornerShape(20.dp)).padding(17.dp, 11.dp, 11.dp, 11.dp).heightIn(min = 46.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(s.kop, fontWeight = FontWeight(600)); Text(s.uitleg, fontSize = 15.sp) }
-                    Text(s.knop, Modifier.clip(RoundedCornerShape(14.dp)).background(Kleur.pruim).clickable(role = Role.Button, onClick = s.doe).padding(15.dp, 13.dp), color = Color.White, fontWeight = FontWeight(600))
+                Row(Modifier.fillMaxWidth().background(Kleur.geelVlak, RoundedCornerShape(20.dp)).padding(17.dp, 11.dp, 11.dp, 11.dp).heightIn(min = 46.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text(s.kop, color = Kleur.geel, fontWeight = FontWeight(600)); Text(s.uitleg, fontSize = 15.sp) }
+                    Text(s.knop, Modifier.clip(RoundedCornerShape(14.dp)).background(Kleur.geel).clickable(role = Role.Button, onClick = s.doe).padding(15.dp, 13.dp), color = Kleur.grond, fontWeight = FontWeight(600))
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceAround) {
-                val uit = Color.White.copy(alpha = .14f)
-                Rond(micNaam, if (mic) Teken.MIC else Teken.MIC_UIT, if (mic) Color.White else uit, if (mic) Kleur.pruim else Color.White, doe = zetMic)
-                Rond(if (geluid) "Geluid aan" else "Geluid uit", if (geluid) Teken.GELUID else Teken.GELUID_UIT, if (geluid) Color.White else uit, if (geluid) Kleur.pruim else Color.White, doe = zetGeluid)
+                val uit = Kleur.veld
+                Rond(micNaam, if (mic) Teken.MIC else Teken.MIC_UIT, if (mic) Kleur.tekst else uit, if (mic) Kleur.grond else Kleur.tekst, doe = zetMic)
+                Rond(if (geluid) "Geluid aan" else "Geluid uit", if (geluid) Teken.GELUID else Teken.GELUID_UIT, if (geluid) Kleur.tekst else uit, if (geluid) Kleur.grond else Kleur.tekst, doe = zetGeluid)
                 Rond("Ophangen", Teken.WEG, Kleur.rood, Color.White, doe = ophangen)
             }
             deur?.invoke()
@@ -305,15 +305,15 @@ const val HOUD_MS = 700L
 
 private fun DrawScope.klink(hoek: Float) {
     val h = Offset(253f, 78f)
-    drawRoundRect(Kleur.blos, Offset(222f, 18f), Size(62f, 210f), androidx.compose.ui.geometry.CornerRadius(31f))
-    drawCircle(Kleur.pruim, 10f, Offset(253f, 180f))
-    drawPath(Path().apply { moveTo(246f, 184f); lineTo(260f, 184f); lineTo(265f, 210f); lineTo(241f, 210f); close() }, Kleur.pruim)
+    drawRoundRect(Kleur.lijn, Offset(222f, 18f), Size(62f, 210f), androidx.compose.ui.geometry.CornerRadius(31f))
+    drawCircle(Kleur.grond, 10f, Offset(253f, 180f))
+    drawPath(Path().apply { moveTo(246f, 184f); lineTo(260f, 184f); lineTo(265f, 210f); lineTo(241f, 210f); close() }, Kleur.grond)
     val vak = Size(340f, 340f); val o = Offset(h.x - 170, h.y - 170)
-    drawArc(Kleur.zacht, 180f, -DIEP, false, o, vak, style = Stroke(12f, cap = StrokeCap.Round))
-    if (hoek > .5f) drawArc(Kleur.groen, 180f, -hoek, false, o, vak, style = Stroke(12f, cap = StrokeCap.Round))
+    drawArc(Kleur.veld, 180f, -DIEP, false, o, vak, style = Stroke(12f, cap = StrokeCap.Round))
+    if (hoek > .5f) drawArc(Kleur.goed, 180f, -hoek, false, o, vak, style = Stroke(12f, cap = StrokeCap.Round))
     rotate(-hoek, h) {
         drawPath(Path().apply { moveTo(253f, 78f); lineTo(142f, 78f); quadraticTo(120f, 78f, 114f, 98f) }, Kleur.koraal, style = Stroke(34f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawCircle(Kleur.koraal, 27f, h); drawCircle(Kleur.blos, 11f, h)
+        drawCircle(Kleur.koraal, 27f, h); drawCircle(Kleur.vlak, 11f, h)
     }
 }
 
@@ -324,13 +324,13 @@ private fun Code(code: String, opening: Boolean, open: () -> Unit) {
     Text(if (opening) "Dit kan een paar seconden duren" else "Dan gaat de deur open", Modifier.padding(top = 6.dp))
     Row(Modifier.padding(vertical = 16.dp), Arrangement.spacedBy(10.dp)) {
         code.forEachIndexed { i, c ->
-            Box(Modifier.size(52.dp, 60.dp).background(if (i < n) Kleur.groen else Kleur.zacht, RoundedCornerShape(16.dp)), Alignment.Center) { Kop("$c", 29, kleur = if (i < n) Color.White else Kleur.pruim.copy(alpha = .45f)) }
+            Box(Modifier.size(52.dp, 60.dp).background(if (i < n) Kleur.goed else Kleur.veld, RoundedCornerShape(16.dp)), Alignment.Center) { Kop("$c", 29, kleur = if (i < n) Kleur.grond else Kleur.zacht) }
         }
     }
     listOf("12345", "67890").forEach { rij ->
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
             rij.forEach { c ->
-                Box(Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp)).background(Kleur.zacht).testTag("cijfer$c").clickable(!opening && n < code.length) {
+                Box(Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp)).background(Kleur.veld).testTag("cijfer$c").clickable(!opening && n < code.length) {
                     n = if (code[n] == c) n + 1 else if (code[0] == c) 1 else 0
                     if (n == code.length) open()
                 }, Alignment.Center) { Kop("$c", 22) }
@@ -342,10 +342,10 @@ private fun Code(code: String, opening: Boolean, open: () -> Unit) {
 @Composable
 private fun OpenScherm(knop: String, terug: () -> Unit) {
     LaunchedEffect(Unit) { delay(6_000); terug() }
-    Column(Modifier.fillMaxSize().background(Kleur.geel).clickable(null, null) {}.systemBarsPadding().padding(24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().background(Kleur.grond).clickable(null, null) {}.systemBarsPadding().padding(24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Canvas(Modifier.size(220.dp, 266.dp)) { scale(size.width / 56f, Offset.Zero) { translate(-28f, -20f) {
             fun v(kleur: Color, vararg p: Float) = drawPath(Path().apply { moveTo(p[0], p[1]); for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1]); close() }, kleur)
-            drawRoundRect(Color.White, Offset(39f, 27f), Size(37f, 50f), androidx.compose.ui.geometry.CornerRadius(4f)); v(Color(0xFFFFF4CF), 56f, 77f, 76f, 77f, 84f, 86f, 56f, 86f)
+            drawRoundRect(Kleur.geel, Offset(39f, 27f), Size(37f, 50f), androidx.compose.ui.geometry.CornerRadius(4f)); v(Kleur.geelVlak, 56f, 77f, 76f, 77f, 84f, 86f, 56f, 86f)
             v(Kleur.koraal, 39f, 27f, 58f, 34f, 58f, 86f, 39f, 77f); drawCircle(Color.White, 1.9f, Offset(53.5f, 58f)); drawLine(Color.White, Offset(53.5f, 58f), Offset(48.5f, 56.5f), 2f, StrokeCap.Round)
         } } }
         Kop("De deur is open", 42, uitlijnen = TextAlign.Center)

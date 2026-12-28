@@ -23,6 +23,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -96,13 +97,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.light(0, 0))
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         o = Opslag(this)
         if (!o.klaar) scherm = "koppelen"
         // Stil zoeken bij het openen: zonder internet is er gewoon geen updateknop.
         lifecycleScope.launch { try { nieuw = Update.zoek(this@MainActivity) } catch (e: HaFout) { } }
         slot = o.slot; contact = o.contact; metCode = o.metCode; deur = Deur(o, lifecycleScope)
-        setContent { Thema { Box(Modifier.fillMaxSize().background(Kleur.koraal)) {
+        setContent { Thema { Box(Modifier.fillMaxSize().background(Kleur.grond)) {
             when { inloggen -> Inlog(); scherm == "koppelen" -> Koppelen(); scherm == "instellingen" -> Instellingen(); else -> Start() }
         } } }
     }
@@ -176,12 +177,12 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Blad(kop: String, uitleg: String, nu: Int, inhoud: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(26.dp, 24.dp, 26.dp, 20.dp).semantics { contentDescription = "Stap $nu van 4" }, Arrangement.spacedBy(7.dp)) {
-            repeat(4) { Box(Modifier.weight(1f).height(7.dp).background(if (it < nu) Kleur.pruim else Kleur.pruim.copy(alpha = .15f), CircleShape)) }
+            repeat(4) { Box(Modifier.weight(1f).height(7.dp).background(if (it < nu) Kleur.koraal else Kleur.veld, CircleShape)) }
         }
         Kop(kop, 36, Modifier.padding(horizontal = 26.dp))
-        Text(uitleg, Modifier.padding(26.dp, 10.dp, 26.dp, 22.dp), fontSize = 17.sp)
+        Text(uitleg, Modifier.padding(26.dp, 10.dp, 26.dp, 22.dp), color = Kleur.zacht, fontSize = 17.sp)
         Column(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(34.dp, 34.dp, 0.dp, 0.dp)).background(Color.White).verticalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(34.dp, 34.dp, 0.dp, 0.dp)).background(Kleur.vlak).verticalScroll(rememberScrollState())
                 .navigationBarsPadding().imePadding().padding(18.dp, 22.dp), Arrangement.spacedBy(11.dp)
         ) {
             fout?.let { Waarschuwing(it) }
@@ -192,22 +193,22 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Veld(naam: String, w: String, zet: (String) -> Unit, soort: KeyboardType = KeyboardType.Text, geheim: Boolean = false, voorbeeld: String = "") =
-        TextField(w, zet, Modifier.fillMaxWidth(), label = { Text(naam, fontSize = 14.sp) }, placeholder = { Text(voorbeeld, color = Kleur.pruim.copy(alpha = .5f)) }, singleLine = true,
+        TextField(w, zet, Modifier.fillMaxWidth(), label = { Text(naam, fontSize = 14.sp) }, placeholder = { Text(voorbeeld, color = Kleur.zacht) }, singleLine = true,
             shape = RoundedCornerShape(20.dp), textStyle = LocalTextStyle.current.copy(fontSize = 18.sp, fontWeight = FontWeight(500)),
             visualTransformation = if (geheim) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = soort),
-            colors = TextFieldDefaults.colors(focusedContainerColor = Kleur.zacht, unfocusedContainerColor = Kleur.zacht, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                focusedTextColor = Kleur.pruim, unfocusedTextColor = Kleur.pruim, focusedLabelColor = Kleur.pruim, unfocusedLabelColor = Kleur.pruim, cursorColor = Kleur.koraal))
+            colors = TextFieldDefaults.colors(focusedContainerColor = Kleur.veld, unfocusedContainerColor = Kleur.veld, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                focusedTextColor = Kleur.tekst, unfocusedTextColor = Kleur.tekst, focusedLabelColor = Kleur.zacht, unfocusedLabelColor = Kleur.zacht, cursorColor = Kleur.koraal))
 
     @Composable
-    private fun Kaart(k: Keuze, aan: Boolean, doe: () -> Unit) = Regel(k.naam, k.uitleg, aan, Modifier.clip(RoundedCornerShape(20.dp)).background(if (aan) Kleur.blos else Kleur.zacht), doe)
+    private fun Kaart(k: Keuze, aan: Boolean, doe: () -> Unit) = Regel(k.naam, k.uitleg, aan, Modifier.clip(RoundedCornerShape(20.dp)).background(Kleur.veld).then(if (aan) Modifier.border(1.5.dp, Kleur.koraal, RoundedCornerShape(20.dp)) else Modifier), doe)
 
     @Composable
     private fun Regel(naam: String, uitleg: String, vink: Boolean, m: Modifier = Modifier, doe: (() -> Unit)?) = Row(
         m.fillMaxWidth().then(if (doe != null) Modifier.clickable(onClick = doe) else Modifier).padding(18.dp, 15.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) { Text(naam, fontWeight = FontWeight(600)); if (uitleg.isNotEmpty()) Text(uitleg, fontSize = 15.sp, lineHeight = 20.sp) }
-        if (vink) Box(Modifier.size(30.dp).background(Kleur.groen, CircleShape), Alignment.Center) { Icoon(Teken.JA, Modifier.size(17.dp), Color.White, 3.4f) }
+        Column(Modifier.weight(1f)) { Text(naam, fontWeight = FontWeight(600)); if (uitleg.isNotEmpty()) Text(uitleg, color = Kleur.zacht, fontSize = 15.sp, lineHeight = 20.sp) }
+        if (vink) Icoon(Teken.JA, Modifier.size(24.dp), Kleur.goed, 2.6f)
     }
 
     @Composable
@@ -217,7 +218,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(paneel != Paneel.GESPREK) { if (!deur.opening) naar(Paneel.GESPREK) }
         val stand = deur.stand
         StartScherm(o.naam, stand.zin.ifEmpty { null } ?: if (staat == null) "Klaar voor bezoek" else if (staat == "Beeld ophalen") "Verbinden met de deurbel" else "Deurbel niet bereikbaar", laatst, nieuw?.let { updateTekst() }, Update.melding ?: deur.melding ?: fout, bezig,
-            if (slot.isEmpty()) null else ({ DeurKnoppen(stand, deur.sluit, deur.vraagtToch, Kleur.zacht, deur::opSlot, { deur.melding = null; naar(Paneel.KLINK) }) }),
+            if (slot.isEmpty()) null else ({ DeurKnoppen(stand, deur.sluit, deur.vraagtToch, Kleur.veld, deur::opSlot, { deur.melding = null; naar(Paneel.KLINK) }) }),
             { LiveBeeld(zichtbaar, staat) { staat = it } }, { startActivity(OproepActivity.intent(this, "kijken")) }, { startActivity(OproepActivity.intent(this, "praten")) }, { fout = null; scherm = "instellingen" }, ::werkBij)
         DeurOver(paneel, code, deur.opening, "Terug", ::naar) { deur.open { paneel = if (it) Paneel.OPEN else Paneel.GESPREK } }
     }
@@ -246,8 +247,8 @@ class MainActivity : ComponentActivity() {
             val v = vlak; val k = if (v != null && aan) Kijker(o, v, { meld(null) }, { meld(it) }).also { meld("Beeld ophalen"); it.start() } else null
             onDispose { k?.sluit() }
         }
-        if (staat != null) Column(Modifier.fillMaxSize().background(Kleur.pruim).padding(30.dp, 24.dp, 30.dp, 70.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-            Icoon(Teken.BEL, Modifier.size(44.dp), Kleur.koraal); Text(staat, color = Color.White, textAlign = TextAlign.Center)
+        if (staat != null) Column(Modifier.fillMaxSize().background(Kleur.vlak).padding(30.dp, 24.dp, 30.dp, 70.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            Icoon(Teken.BEL, Modifier.size(44.dp), Kleur.koraal); Text(staat, color = Kleur.zacht, textAlign = TextAlign.Center)
         }
     }
 
@@ -266,7 +267,7 @@ class MainActivity : ComponentActivity() {
     private fun UpdateKnop() {
         if (nieuw == null) return
         Update.melding?.let { Waarschuwing(it) }
-        Knop(updateTekst(), vlak = Kleur.geel, op = Kleur.pruim, aan = !bezig, doe = ::werkBij)
+        Knop(updateTekst(), vlak = Kleur.veld, op = Kleur.koraal, aan = !bezig, doe = ::werkBij)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -335,7 +336,7 @@ class MainActivity : ComponentActivity() {
                 TekstKnop("Opnieuw zoeken", aan = !bezig) { doe { zoek() } }
             }
             else -> Blad("Laatste stap: proef aanbellen", "Sta deze vier dingen toe. Vergrendel daarna je telefoon om te horen of hij overgaat.", 4) {
-                Rechten(true); Knop("Stuur een proefoproep", vlak = Kleur.koraal, op = Kleur.pruim, aan = !bezig, doe = ::proef)
+                Rechten(true); Knop("Stuur een proefoproep", aan = !bezig, doe = ::proef)
                 Knop("Klaar") { o.klaar = true; fout = null; stap = 1; scherm = "start" }
             }
         }
@@ -352,7 +353,7 @@ class MainActivity : ComponentActivity() {
         tik // opnieuw lezen na terugkeer uit de Android-instellingen
         @Composable
         fun regel(naam: String, waarvoor: String, ok: Boolean, doe: () -> Unit) =
-            Regel(naam, if (ok) "" else waarvoor, ok, if (los) Modifier.clip(RoundedCornerShape(20.dp)).background(if (ok) Kleur.zacht else Kleur.geel) else if (ok) Modifier else Modifier.background(Kleur.geel), if (ok) null else doe)
+            Regel(naam, if (ok) "" else waarvoor, ok, if (los) Modifier.clip(RoundedCornerShape(20.dp)).background(if (ok) Kleur.veld else Kleur.geelVlak) else if (ok) Modifier else Modifier.background(Kleur.geelVlak), if (ok) null else doe)
         regel("Meldingen", "Tik om toe te staan. Nodig om te rinkelen.", Build.VERSION.SDK_INT < 33 || recht(Manifest.permission.POST_NOTIFICATIONS)) {
             if (Build.VERSION.SDK_INT >= 33) vraagRecht.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         }
@@ -375,14 +376,14 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Groep(kop: String, inhoud: @Composable ColumnScope.() -> Unit) {
         Kop(kop, 21, Modifier.padding(6.dp, 24.dp, 0.dp, 10.dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color.White), content = inhoud)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Kleur.vlak), content = inhoud)
     }
 
     @Composable
     private fun Schuif(naam: String, v: Int?, zie: (Int) -> Unit, zet: suspend (Int) -> Volumes) = Column(Modifier.padding(18.dp, 15.dp, 18.dp, 6.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(naam, fontWeight = FontWeight(600)); Text(v?.toString() ?: if (bezig) "Ophalen…" else "Onbekend") }
         Slider((v ?: 0).toFloat(), { zie(it.roundToInt()) }, valueRange = 0f..100f, enabled = !bezig && v != null, onValueChangeFinished = { v?.let { doe { volumes = zet(it) } } },
-            colors = SliderDefaults.colors(Kleur.koraal, Kleur.koraal, inactiveTrackColor = Kleur.blos, disabledThumbColor = Kleur.blos, disabledActiveTrackColor = Kleur.blos, disabledInactiveTrackColor = Kleur.blos))
+            colors = SliderDefaults.colors(Kleur.koraal, Kleur.koraal, inactiveTrackColor = Kleur.veld, disabledThumbColor = Kleur.veld, disabledActiveTrackColor = Kleur.veld, disabledInactiveTrackColor = Kleur.veld))
     }
 
     @Composable
@@ -391,8 +392,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { doe { volumes = Reolink(o).volumes() } }
         var kiest by remember { mutableStateOf(false) }
         var kiestContact by remember { mutableStateOf(false) }
-        Column(Modifier.fillMaxSize().background(Kleur.zacht).verticalScroll(rememberScrollState()).systemBarsPadding().padding(18.dp, 20.dp)) {
-            Box(Modifier.size(50.dp).clip(CircleShape).background(Color.White).clickable { fout = null; scherm = "start" }.semantics { contentDescription = "Terug" }, Alignment.Center) { Icoon(Teken.TERUG) }
+        Column(Modifier.fillMaxSize().background(Kleur.grond).verticalScroll(rememberScrollState()).systemBarsPadding().padding(18.dp, 20.dp)) {
+            Box(Modifier.size(50.dp).clip(CircleShape).background(Kleur.vlak).clickable { fout = null; scherm = "start" }.semantics { contentDescription = "Terug" }, Alignment.Center) { Icoon(Teken.TERUG) }
             Kop("Instellingen", 38, Modifier.padding(6.dp, 18.dp, 0.dp, 0.dp))
             fout?.let { Waarschuwing(it, Modifier.padding(top = 16.dp)) }
             if (nieuw != null) { Spacer(Modifier.height(16.dp)); UpdateKnop() }

@@ -50,7 +50,7 @@ class SchermenTest {
         drawArc(Color(0xFF4A2A20), 180f, 180f, true, Offset(160 * s, 86 * s), Size(80 * s, 70 * s))
     }
 
-    @Composable private fun knoppen(open: () -> Unit) = DeurKnoppen(DeurStand("unlocked", true), false, false, Color.White, {}, open)
+    @Composable private fun knoppen(open: () -> Unit) = DeurKnoppen(DeurStand("unlocked", true), false, false, Kleur.veld, {}, open)
 
     private fun gesprek(begin: Paneel, strook: Strook? = null) = c.setContent { Thema {
         var p by remember { mutableStateOf(begin) }
@@ -60,19 +60,19 @@ class SchermenTest {
     } }
 
     @Test fun start() {
-        c.setContent { Thema { StartScherm("Voordeur", DeurStand("unlocked", true).zin, Bezoek("Vandaag om 14:12", false, null), null, null, false, { DeurKnoppen(DeurStand("unlocked", true), false, false, Kleur.zacht, {}, {}) }, { BeeldKader(Modifier.fillMaxSize(), 4f / 3f, false) { Beeld() } }, {}, {}, {}, {}) } }
+        c.setContent { Thema { StartScherm("Voordeur", DeurStand("unlocked", true).zin, Bezoek("Vandaag om 14:12", false, null), null, null, false, { DeurKnoppen(DeurStand("unlocked", true), false, false, Kleur.veld, {}, {}) }, { BeeldKader(Modifier.fillMaxSize(), 4f / 3f, false) { Beeld() } }, {}, {}, {}, {}) } }
         bewaar("1-start")
     }
 
     @Test fun startMetUpdateEnFout() {
-        c.setContent { Thema { StartScherm("Achterdeur bij oma", "Deurbel niet bereikbaar", Bezoek("Vandaag om 14:12", true, null), "Nieuwe versie installeren", "GitHub is niet bereikbaar. Heeft je telefoon internet?", false, { DeurKnoppen(DeurStand("locked", false), false, true, Kleur.zacht, {}, {}) }, { }, {}, {}, {}, {}) } }
+        c.setContent { Thema { StartScherm("Achterdeur bij oma", "Deurbel niet bereikbaar", Bezoek("Vandaag om 14:12", true, null), "Nieuwe versie installeren", "GitHub is niet bereikbaar. Heeft je telefoon internet?", false, { DeurKnoppen(DeurStand("locked", false), false, true, Kleur.veld, {}, {}) }, { }, {}, {}, {}, {}) } }
         bewaar("2-start-update")
     }
 
     @Test fun oproep() {
         var gezegd by mutableStateOf<String?>(null)
         c.mainClock.autoAdvance = false
-        c.setContent { Thema { MetBeeld(4f / 3f, { Beeld() }) { OproepScherm("Voordeur", null, null, listOf("Ik kom eraan", "Leg het maar neer", "Nu even niet"), gezegd, { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { androidx.compose.material3.Text("Deur dicht, op slot", color = Color.White); DeurKnoppen(DeurStand("locked", true), false, false, Color.White, {}, {}) } }, {}, { gezegd = it }, {}, {}) } } }
+        c.setContent { Thema { MetBeeld(4f / 3f, { Beeld() }) { OproepScherm("Voordeur", null, null, listOf("Ik kom eraan", "Leg het maar neer", "Nu even niet"), gezegd, { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { androidx.compose.material3.Text("Deur dicht, op slot", color = Color.White); DeurKnoppen(DeurStand("locked", true), false, false, Kleur.veld, {}, {}) } }, {}, { gezegd = it }, {}, {}) } } }
         c.mainClock.advanceTimeBy(500); bewaar("3-oproep")
         c.onNodeWithText("Ik kom eraan").performClick(); c.mainClock.advanceTimeBy(100)
         assertEquals("Ik kom eraan", gezegd)

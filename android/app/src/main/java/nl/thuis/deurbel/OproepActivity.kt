@@ -272,7 +272,7 @@ class OproepActivity : ComponentActivity() {
         val knoppen: (@Composable () -> Unit)? = if (!deur.heeftSlot) null else ({ Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!opgenomen) deur.melding?.let { Waarschuwing(it) }
             if (open && deur.stand.zin.isNotEmpty()) Text(deur.stand.zin, Modifier.padding(horizontal = 6.dp), color = Color.White, fontWeight = FontWeight(500))
-            DeurKnoppen(if (open) deur.stand else DeurStand(), deur.sluit, deur.vraagtToch, Color.White, deur::opSlot, { naar(Paneel.KLINK) })
+            DeurKnoppen(if (open) deur.stand else DeurStand(), deur.sluit, deur.vraagtToch, Kleur.veld, deur::opSlot, { naar(Paneel.KLINK) })
         } })
         MetBeeld(verhouding, { Beeld() }) { hoogte -> if (!opgenomen) {
             OproepScherm(o.naam, wacht, fout, if (stemKlaar) ANTWOORDEN else emptyList(), gezegd, knoppen, ::opnieuw, ::zeg, { finishAndRemoveTask() }, ::neemOp)

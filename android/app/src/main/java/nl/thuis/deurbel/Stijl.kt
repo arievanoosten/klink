@@ -12,7 +12,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -46,13 +46,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Het koraal van het icoon, pruim voor tekst en donkere vlakken, geel als er iets aan de hand is. */
+/** Donker grafiet in drie lagen. Het koraal van het icoon is het enige accent; geel, groen en rood betekenen altijd iets. */
 object Kleur {
+    val grond = Color(0xFF14171A)
+    val vlak = Color(0xFF1E2327)
+    val veld = Color(0xFF2C3339)
+    val lijn = Color(0xFF46505A)
+    val tekst = Color(0xFFF1F3F4)
+    val zacht = Color(0xFFA9B2B9)
     val koraal = Color(0xFFFF6B4A)
-    val pruim = Color(0xFF2C1030)
-    val zacht = Color(0xFFFFF1EC)
-    val blos = Color(0xFFFFD5C8)
-    val geel = Color(0xFFFFC94D)
+    val geel = Color(0xFFFFCB5C)
+    val geelVlak = Color(0xFF3A3222)
+    val goed = Color(0xFF4CC38A)
     val groen = Color(0xFF0F9D68)
     val rood = Color(0xFFD92D3A)
 }
@@ -62,15 +67,15 @@ val Figtree = FontFamily(figtree(400), figtree(500), figtree(600))
 val Gabarito = FontFamily(Font(R.font.gabarito, FontWeight(600), variationSettings = FontVariation.Settings(FontVariation.weight(600))))
 
 @Composable
-fun Thema(inhoud: @Composable () -> Unit) = MaterialTheme(colorScheme = lightColorScheme(primary = Kleur.koraal, onSurface = Kleur.pruim)) {
+fun Thema(inhoud: @Composable () -> Unit) = MaterialTheme(colorScheme = darkColorScheme(primary = Kleur.koraal, surface = Kleur.grond, onSurface = Kleur.tekst)) {
     CompositionLocalProvider(
-        LocalContentColor provides Kleur.pruim,
-        LocalTextStyle provides TextStyle(fontFamily = Figtree, fontSize = 16.sp, lineHeight = 22.sp, color = Kleur.pruim), content = inhoud
+        LocalContentColor provides Kleur.tekst,
+        LocalTextStyle provides TextStyle(fontFamily = Figtree, fontSize = 16.sp, lineHeight = 22.sp, color = Kleur.tekst), content = inhoud
     )
 }
 
 @Composable
-fun Kop(t: String, maat: Int = 32, m: Modifier = Modifier, kleur: Color = Kleur.pruim, uitlijnen: TextAlign? = null) =
+fun Kop(t: String, maat: Int = 32, m: Modifier = Modifier, kleur: Color = Kleur.tekst, uitlijnen: TextAlign? = null) =
     Text(t, m, color = kleur, fontSize = maat.sp, lineHeight = (maat * 1.08).sp, fontFamily = Gabarito, fontWeight = FontWeight(600), textAlign = uitlijnen)
 
 /** De deur uit het icoon, die ook een tekstballon is. */
@@ -100,14 +105,14 @@ object Teken {
 }
 
 @Composable
-fun Icoon(pad: String, m: Modifier = Modifier.size(24.dp), kleur: Color = Kleur.pruim, dikte: Float = 2f) {
+fun Icoon(pad: String, m: Modifier = Modifier.size(24.dp), kleur: Color = Kleur.tekst, dikte: Float = 2f) {
     val p = remember(pad) { PathParser().parsePathString(pad).toPath() }
     Canvas(m) { scale(size.width / 24f, Offset.Zero) { drawPath(p, kleur, style = Stroke(dikte, cap = StrokeCap.Round, join = StrokeJoin.Round)) } }
 }
 
 @Composable
 fun Knop(
-    t: String, m: Modifier = Modifier, vlak: Color = Kleur.pruim, op: Color = Color.White, icoon: String? = null,
+    t: String, m: Modifier = Modifier, vlak: Color = Kleur.tekst, op: Color = Kleur.grond, icoon: String? = null,
     hoogte: Dp = 60.dp, aan: Boolean = true, doe: () -> Unit,
 ) = Row(
     m.fillMaxWidth().heightIn(min = hoogte).clip(RoundedCornerShape(22.dp)).background(vlak).clickable(aan, role = Role.Button, onClick = doe)
@@ -119,7 +124,7 @@ fun Knop(
 }
 
 @Composable
-fun TekstKnop(t: String, m: Modifier = Modifier, kleur: Color = Kleur.pruim, aan: Boolean = true, doe: () -> Unit) = Text(
+fun TekstKnop(t: String, m: Modifier = Modifier, kleur: Color = Kleur.tekst, aan: Boolean = true, doe: () -> Unit) = Text(
     t, m.clip(RoundedCornerShape(14.dp)).clickable(aan, role = Role.Button, onClick = doe).padding(12.dp, 13.dp), color = kleur, fontWeight = FontWeight(600),
     textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
 )
@@ -133,4 +138,4 @@ fun Rond(naam: String, pad: String, vlak: Color, op: Color, maat: Dp = 66.dp, dr
 
 @Composable
 fun Waarschuwing(t: String, m: Modifier = Modifier) =
-    Text(t, m.fillMaxWidth().background(Kleur.geel, RoundedCornerShape(20.dp)).padding(17.dp, 14.dp), fontWeight = FontWeight(500))
+    Text(t, m.fillMaxWidth().background(Kleur.geelVlak, RoundedCornerShape(20.dp)).padding(17.dp, 14.dp), color = Kleur.geel, fontWeight = FontWeight(500))
