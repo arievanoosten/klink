@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@mipmap/icoon"
+        android:label="Klink"
+        android:networkSecurityConfig="@xml/netwerk"
+        android:theme="@style/Thema">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".OproepActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|fontScale|locale|layoutDirection"
+            android:launchMode="singleInstance"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:taskAffinity="nl.thuis.deurbel.oproep"
+            android:turnScreenOn="true" />
+        <!-- De Home Assistant-app stuurt hierheen als er wordt aangebeld. De sleutel in het bericht wordt gecontroleerd. -->
+        <receiver android:name=".OproepOntvanger" android:exported="true">
+            <intent-filter><action android:name="nl.thuis.deurbel.OPROEP" /></intent-filter>
+        </receiver>
+        <receiver android:name=".WeigerOntvanger" android:exported="false" />
+    </application>
+</manifest>
