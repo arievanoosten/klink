@@ -1,5 +1,7 @@
 # Klink
 
+**[Download klink.apk](https://github.com/arievanoosten/klink/releases/latest/download/klink.apk)** (nieuwste versie, Android 8 of nieuwer)
+
 Android-app die een Reolink-deurbel laat binnenkomen als een telefoongesprek: volledig scherm, direct beeld en geluid, en terugpraten.
 De app praat rechtstreeks met de deurbel. Home Assistant is alleen nodig om de telefoon te wekken. Er is geen eigen server en geen cloud.
 
@@ -23,7 +25,7 @@ De app leidt je er in vier stappen doorheen:
 
 ## Installeren en bijwerken
 
-Download `klink.apk` bij [Releases](https://github.com/arievanoosten/klink/releases) en open het op je telefoon. Bij het openen kijkt
+Download `klink.apk` met de link bovenaan en open het op je telefoon. Oudere versies staan bij [Releases](https://github.com/arievanoosten/klink/releases). Bij het openen kijkt
 Klink zelf of er een nieuwere versie op GitHub staat en biedt die aan; jij bevestigt de installatie. Zelf zoeken kan bij Instellingen.
 Voorlopig worden ook testversies aangeboden.
 
