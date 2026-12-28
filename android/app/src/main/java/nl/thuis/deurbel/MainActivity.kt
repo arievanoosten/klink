@@ -150,10 +150,14 @@ class MainActivity : ComponentActivity() {
     /** Laat een herkenbaar geluid uit de deurbel komen, zodat je bij de deur hoort of praten werkt. */
     private fun testPraten() = doe {
         praattest = "Het geluid wordt gestuurd…"
-        val r = Reolink(o); val v = r.volumes().spreek
-        if (v != null && v < o.stemVolume) volumes = r.zet(spreek = o.stemVolume)
+        // Lukt het volume niet, dan toch testen: de uitslag zegt dan wat er mis is.
+        val stand = try {
+            val r = Reolink(o); volumes = r.volumes()
+            if ((volumes.spreek ?: 100) < o.stemVolume) volumes = r.zet(spreek = o.stemVolume)
+            "met stemvolume ${volumes.spreek ?: "onbekend"}"
+        } catch (e: HaFout) { fout = e.message; "maar het stemvolume is niet aangepast" }
         bode?.sluit()
-        bode = Prater(o, Pcm.dingdong(), { praattest = "Gestuurd: ${bode?.verslag}. Hoorde je bij de deur drie keer dingdong? Dan werkt praten."; bode?.sluit(); bode = null }, { praattest = it; bode?.sluit(); bode = null }).also { it.start() }
+        bode = Prater(o, Pcm.dingdong(), { praattest = "Gestuurd $stand: ${bode?.verslag}. Hoorde je bij de deur drie keer dingdong? Dan werkt praten."; bode?.sluit(); bode = null }, { praattest = it; bode?.sluit(); bode = null }).also { it.start() }
     }
 
     private fun naar(p: Paneel) {

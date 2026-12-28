@@ -70,16 +70,30 @@ class Reolink(private val o: Opslag, private val koppelen: Boolean = false) {
         Volumes(g("talkAndReplyVolume"), g("visitorVolume"))
     }
 
-    suspend fun volumes(): Volumes = metInlog { lees() }
+    /** Deurbellen geven hun volumes via poort 9000; andere modellen soms alleen via hun webadres. */
+    private suspend fun volume(eigen: (Baichuan) -> Volumes, web: () -> Volumes): Volumes = withContext(Dispatchers.IO) {
+        var reden = "De deurbel geeft zijn volumes niet door."
+        try {
+            val v = Baichuan(o.deurbel, o.gebruiker, o.wachtwoord ?: "").use(eigen)
+            if (v.spreek != null || v.bel != null) return@withContext v
+        } catch (e: BaichuanWeigering) {
+            reden = if (e.status == 401) "De deurbel weigert deze gebruikersnaam of dit wachtwoord voor de volumes." else "De deurbel weigert de volumes (${e.status})."
+        } catch (e: java.io.IOException) { reden = "De volumes zijn niet te bereiken (poort 9000 van de deurbel: ${e.message ?: "geen verbinding"})." }
+        val v = try { metInlog(web) } catch (e: HaFout) { throw HaFout("$reden ${e.message}") }
+        if (v.spreek == null && v.bel == null) throw HaFout(reden)
+        v
+    }
+
+    suspend fun volumes(): Volumes = volume({ it.volumes() }, { lees() })
 
     /** Past één volume aan en leest het terug, zodat het scherm laat zien wat de deurbel echt heeft. */
-    suspend fun zet(spreek: Int? = null, bel: Int? = null): Volumes = metInlog {
+    suspend fun zet(spreek: Int? = null, bel: Int? = null): Volumes = volume({ it.zet(spreek, bel) }, {
         val a = JSONObject().put("channel", 0)
         spreek?.let { a.put("talkAndReplyVolume", it) }
         bel?.let { a.put("visitorVolume", it) }
         roep("SetAudioCfg", JSONObject().put("AudioCfg", a))
         lees()
-    }
+    })
 
     /** Controleert adres en wachtwoord, onthoudt het certificaat en kijkt of terugpraten wordt aangeboden. */
     suspend fun koppel(): String {
