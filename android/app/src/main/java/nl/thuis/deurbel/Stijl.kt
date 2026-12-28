@@ -93,6 +93,8 @@ object Teken {
     const val WEG = "M6 6l12 12M18 6L6 18"
     const val JA = "M5 12.500l4.500 4.500L19 7.500"
     const val BEL = "M12 4a6 6 0 0 0 -6 6v4l-2 3h16l-2 -3v-4a6 6 0 0 0 -6 -6zM10 20h4"
+    const val SLOT = "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3M12 14.500v2"
+    const val SLOT_OPEN = "M6 11h12v9H6zM8.500 11V6.500a3.500 3.500 0 0 1 6.800 -1.200M12 14.500v2"
     const val KLINK = "M20 9a2.500 2.500 0 1 1 -5 0a2.500 2.500 0 1 1 5 0M15 9H7q-3 0 -4 3M17.500 17v1.500"
 }
 

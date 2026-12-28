@@ -29,7 +29,7 @@ class RtspTest {
             fun rtp(k: Int, p: ByteArray) = u.write(byteArrayOf('$'.code.toByte(), k.toByte(), (p.size shr 8).toByte(), p.size.toByte()) + p)
             while (true) {
                 val b = i.read(); if (b < 0) break
-                if (b == '$'.code) { val k = i.read(); val n = (i.read() shl 8) or i.read(); ontvangen = i.readNBytes(n); if (k == 4) terug.countDown(); continue }
+                if (b == '$'.code) { val k = i.read(); val n = (i.read() shl 8) or i.read(); ontvangen = i.readNBytes(n); if (k == 8) terug.countDown(); continue }
                 val eerste = b.toChar() + regel(i); val kop = HashMap<String, String>()
                 while (true) { val r = regel(i); if (r.isEmpty()) break; kop[r.substringBefore(":").lowercase()] = r.substringAfter(":").trim() }
                 val (m, adres) = eerste.split(" "); val c = "CSeq: ${kop["cseq"]}\r\n"
@@ -38,7 +38,7 @@ class RtspTest {
                 if (!auth.contains("response=\"" + md5(md5("ik:R:ge\"heim".replace("\"", "")) + ":N:" + md5("$m:$adres")) + "\"")) goed = false
                 when (m) {
                     "DESCRIBE" -> { if (kop["require"] != Rtsp.TERUGPRATEN) goed = false; u.write("RTSP/1.0 200 OK\r\n${c}Content-Base: rtsp://h/x/\r\nContent-Length: ${sdp.length}\r\n\r\n$sdp".toByteArray()) }
-                    "SETUP" -> { if (!adres.startsWith("rtsp://h/x/track")) goed = false; u.write("RTSP/1.0 200 OK\r\n${c}Session: 77;timeout=60\r\n\r\n".toByteArray()) }
+                    "SETUP" -> { if (!adres.startsWith("rtsp://h/x/track")) goed = false; val eigen = if (adres.endsWith("track3")) "Transport: RTP/AVP/TCP;unicast;interleaved=8-9\r\n" else ""; u.write("RTSP/1.0 200 OK\r\n${c}${eigen}Session: 77;timeout=60\r\n\r\n".toByteArray()) }
                     "PLAY" -> {
                         if (kop["session"] != "77") goed = false
                         u.write("RTSP/1.0 200 OK\r\n$c\r\n".toByteArray())
@@ -61,10 +61,10 @@ class RtspTest {
         r.verbind()
         val s = r.beschrijf(true)
         assertEquals(listOf("H264", "MPEG4-GENERIC", "PCMU"), s.map { it.codec }); assertEquals(listOf(false, false, true), s.map { it.terug })
-        r.kies(s[0], 0); r.kies(s[1], 2); r.kies(s[2], 4); r.speel(true)
+        assertEquals(0, r.kies(s[0], 0)); r.kies(s[1], 2); val praat = r.kies(s[2], 4); assertEquals(8, praat); r.speel(true)
         val h = H264(s[0].fmtp["sprop-parameter-sets"]); val beelden = ArrayList<Pair<ByteArray, Boolean>>(); var aac = listOf<ByteArray>(); val alles = CountDownLatch(5)
         thread(isDaemon = true) { runCatching { r.lees { k, p -> if (k == 0) h.pakket(p)?.let { beelden += it } else aac = Aac.blokken(p, s[1].fmtp); alles.countDown() } } }
-        r.zend(4, Rtp.maak(0, 7, 160, 3, true, byteArrayOf(1, 2, 3)))
+        r.zend(praat, Rtp.maak(0, 7, 160, 3, true, byteArrayOf(1, 2, 3)))
         assertTrue(terug.await(3, TimeUnit.SECONDS)); assertTrue(alles.await(3, TimeUnit.SECONDS)); Thread.sleep(200)
         r.sluit()
         assertTrue(afgemeld.await(3, TimeUnit.SECONDS)); assertTrue(goed)

@@ -80,6 +80,13 @@ class MainActivity : ComponentActivity() {
     private var slot by mutableStateOf("")
     private var metCode by mutableStateOf(false)
     private var zichtbaar by mutableStateOf(false)
+    private lateinit var deur: Deur
+    private var paneel by mutableStateOf(Paneel.GESPREK)
+    private var code by mutableStateOf("")
+    private var contacten by mutableStateOf<List<Keuze>?>(null)
+    private var contact by mutableStateOf("")
+    private var praattest by mutableStateOf<String?>(null)
+    private var bode: Prater? = null
     private var tik by mutableStateOf(0)
     private var volumes by mutableStateOf(Volumes(null, null))
     private var nieuw by mutableStateOf<Uitgave?>(null)
@@ -94,15 +101,15 @@ class MainActivity : ComponentActivity() {
         if (!o.klaar) scherm = "koppelen"
         // Stil zoeken bij het openen: zonder internet is er gewoon geen updateknop.
         lifecycleScope.launch { try { nieuw = Update.zoek(this@MainActivity) } catch (e: HaFout) { } }
-        slot = o.slot; metCode = o.metCode
+        slot = o.slot; contact = o.contact; metCode = o.metCode; deur = Deur(o, lifecycleScope)
         setContent { Thema { Box(Modifier.fillMaxSize().background(Kleur.koraal)) {
             when { inloggen -> Inlog(); scherm == "koppelen" -> Koppelen(); scherm == "instellingen" -> Instellingen(); else -> Start() }
         } } }
     }
 
     override fun onResume() { super.onResume(); tik++ }
-    override fun onStart() { super.onStart(); zichtbaar = true }
-    override fun onStop() { super.onStop(); zichtbaar = false }
+    override fun onStart() { super.onStart(); zichtbaar = true; deur.begin() }
+    override fun onStop() { super.onStop(); zichtbaar = false; deur.stop(); bode?.sluit(); bode = null; if (!deur.opening) paneel = Paneel.GESPREK }
 
     private fun doe(blok: suspend () -> Unit) {
         if (bezig) return
@@ -133,7 +140,28 @@ class MainActivity : ComponentActivity() {
     private suspend fun leesSloten(h: Ha) = h.lijst("get_states").filter { it.getString("entity_id").startsWith("lock.") && it.getJSONObject("attributes").optInt("supported_features") and 1 == 1 }
         .map { Keuze(it.getString("entity_id"), it.getJSONObject("attributes").optString("friendly_name", it.getString("entity_id")), "Klink opent de deur met dit slot") }
 
-    private fun kiesSlot(k: Keuze?) { o.slot = k?.id ?: ""; o.slotNaam = k?.naam ?: ""; slot = o.slot }
+    private fun kiesSlot(k: Keuze?) { o.slot = k?.id ?: ""; o.slotNaam = k?.naam ?: ""; slot = o.slot; deur.stop(); deur.begin() }
+
+    private suspend fun leesContacten(h: Ha) = h.lijst("get_states").filter { it.getString("entity_id").startsWith("binary_sensor.") && it.getJSONObject("attributes").optString("device_class") in listOf("door", "opening", "garage_door", "window") }
+        .map { Keuze(it.getString("entity_id"), it.getJSONObject("attributes").optString("friendly_name", it.getString("entity_id")), when (it.getString("state")) { "on" -> "Nu open"; "off" -> "Nu dicht"; else -> "Nu niet bereikbaar" }) }
+
+    private fun kiesContact(k: Keuze?) { o.contact = k?.id ?: ""; o.contactNaam = k?.naam ?: ""; contact = o.contact; deur.stop(); deur.begin() }
+
+    /** Laat een herkenbaar geluid uit de deurbel komen, zodat je bij de deur hoort of praten werkt. */
+    private fun testPraten() = doe {
+        praattest = "Het geluid wordt gestuurd…"
+        val r = Reolink(o); val v = r.volumes().spreek
+        if (v != null && v < o.stemVolume) volumes = r.zet(spreek = o.stemVolume)
+        bode?.sluit()
+        bode = Prater(o, Pcm.dingdong(), { praattest = "Gestuurd: ${bode?.verslag}. Hoorde je bij de deur drie keer dingdong? Dan werkt praten."; bode?.sluit(); bode = null }, { praattest = it; bode?.sluit(); bode = null }).also { it.start() }
+    }
+
+    private fun naar(p: Paneel) {
+        if (p == Paneel.KLINK || p == Paneel.CODE) {
+            code = ('0'..'9').shuffled(java.security.SecureRandom()).take(4).joinToString("")
+            paneel = if (paneel == Paneel.GESPREK && o.metCode) Paneel.CODE else p
+        } else paneel = p
+    }
 
     private fun recht(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
     private fun naarInstelling(actie: String) =
@@ -182,8 +210,12 @@ class MainActivity : ComponentActivity() {
     private fun Start() {
         var staat by remember { mutableStateOf<String?>("Beeld ophalen") }
         val laatst = remember(tik) { bezoek() }
-        StartScherm(o.naam, if (staat == null) "Klaar voor bezoek" else if (staat == "Beeld ophalen") "Verbinden met de deurbel" else "Deurbel niet bereikbaar", laatst, nieuw?.let { updateTekst() }, Update.melding ?: fout, bezig,
-            { LiveBeeld(zichtbaar, staat) { staat = it } }, { startActivity(OproepActivity.intent(this, "kijken")) }, { fout = null; scherm = "instellingen" }, ::werkBij)
+        BackHandler(paneel != Paneel.GESPREK) { if (!deur.opening) naar(Paneel.GESPREK) }
+        val stand = deur.stand
+        StartScherm(o.naam, stand.zin.ifEmpty { null } ?: if (staat == null) "Klaar voor bezoek" else if (staat == "Beeld ophalen") "Verbinden met de deurbel" else "Deurbel niet bereikbaar", laatst, nieuw?.let { updateTekst() }, Update.melding ?: deur.melding ?: fout, bezig,
+            if (slot.isEmpty()) null else ({ DeurKnoppen(stand, deur.sluit, deur.vraagtToch, Kleur.zacht, deur::opSlot, { deur.melding = null; naar(Paneel.KLINK) }) }),
+            { LiveBeeld(zichtbaar, staat) { staat = it } }, { startActivity(OproepActivity.intent(this, "kijken")) }, { startActivity(OproepActivity.intent(this, "praten")) }, { fout = null; scherm = "instellingen" }, ::werkBij)
+        DeurOver(paneel, code, deur.opening, "Terug", ::naar) { deur.open { paneel = if (it) Paneel.OPEN else Paneel.GESPREK } }
     }
 
     private fun bezoek(): Bezoek? {
@@ -354,24 +386,35 @@ class MainActivity : ComponentActivity() {
         BackHandler { fout = null; scherm = "start" }
         LaunchedEffect(Unit) { doe { volumes = Reolink(o).volumes() } }
         var kiest by remember { mutableStateOf(false) }
+        var kiestContact by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().background(Kleur.zacht).verticalScroll(rememberScrollState()).systemBarsPadding().padding(18.dp, 20.dp)) {
             Box(Modifier.size(50.dp).clip(CircleShape).background(Color.White).clickable { fout = null; scherm = "start" }.semantics { contentDescription = "Terug" }, Alignment.Center) { Icoon(Teken.TERUG) }
             Kop("Instellingen", 38, Modifier.padding(6.dp, 18.dp, 0.dp, 0.dp))
             fout?.let { Waarschuwing(it, Modifier.padding(top = 16.dp)) }
             if (nieuw != null) { Spacer(Modifier.height(16.dp)); UpdateKnop() }
             Groep("Wat de bezoeker merkt") {
-                Schuif("Jouw stem", volumes.spreek, { volumes = volumes.copy(spreek = it) }) { Reolink(o).zet(spreek = it) }
+                Schuif("Jouw stem", volumes.spreek, { volumes = volumes.copy(spreek = it) }) { o.stemVolume = it; Reolink(o).zet(spreek = it) }
                 Schuif("Geluid van de belknop", volumes.bel, { volumes = volumes.copy(bel = it) }) { Reolink(o).zet(bel = it) }
+                Regel("Praten testen", praattest ?: "Laat drie keer dingdong uit de deurbel komen. Ga zelf bij de deur luisteren.", false) { testPraten() }
             }
-            Groep("Deur openen") {
+            Groep("De deur") {
                 Regel("Slot", if (slot.isEmpty()) "Nog geen slot gekozen. Tik om er een te kiezen." else o.slotNaam, slot.isNotEmpty()) { kiest = !kiest; if (kiest) doe { sloten = metHa { leesSloten(it) } } }
                 if (kiest) Column(Modifier.padding(12.dp, 0.dp, 12.dp, 14.dp), Arrangement.spacedBy(8.dp)) {
                     if (sloten == null || bezig) Text("Sloten zoeken in Home Assistant…", Modifier.padding(8.dp))
                     else { if (sloten!!.isEmpty()) Waarschuwing("Er staat geen slot in Home Assistant dat de deur kan openen."); SlotKeuze() }
                 }
+                Regel("Deurcontact", if (contact.isEmpty()) "Laat zien of de deur dicht zit. Tik om er een te kiezen." else o.contactNaam, contact.isNotEmpty()) { kiestContact = !kiestContact; if (kiestContact) doe { contacten = metHa { leesContacten(it) } } }
+                if (kiestContact) Column(Modifier.padding(12.dp, 0.dp, 12.dp, 14.dp), Arrangement.spacedBy(8.dp)) {
+                    if (contacten == null || bezig) Text("Deurcontacten zoeken in Home Assistant…", Modifier.padding(8.dp))
+                    else {
+                        if (contacten!!.isEmpty()) Waarschuwing("Er staat nog geen deurcontact in Home Assistant.")
+                        contacten!!.forEach { k -> Kaart(k, k.id == contact) { kiesContact(k) } }
+                        Kaart(Keuze("", "Geen deurcontact", ""), contact.isEmpty()) { kiesContact(null) }
+                    }
+                }
                 if (slot.isNotEmpty()) {
-                    Regel("Met de klink", "Omlaag duwen en even vasthouden", !metCode) { metCode = false; o.metCode = false }
-                    Regel("Met een code", "Vier cijfers overtypen die in beeld staan", metCode) { metCode = true; o.metCode = true }
+                    Regel("Openen met de klink", "Omlaag duwen en even vasthouden", !metCode) { metCode = false; o.metCode = false }
+                    Regel("Openen met een code", "Vier cijfers overtypen die in beeld staan", metCode) { metCode = true; o.metCode = true }
                 }
             }
             Groep("Deze telefoon") {

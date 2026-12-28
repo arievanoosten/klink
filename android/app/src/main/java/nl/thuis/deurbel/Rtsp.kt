@@ -63,9 +63,11 @@ class Rtsp(private val host: String, private val poort: Int, private val pad: St
         return leesSdp(tekst, kop["content-base"] ?: url)
     }
 
-    fun kies(s: Spoor, kanaal: Int) {
+    /** Geeft het kanaal terug dat de deurbel toewijst: dat kan een ander zijn dan we vragen, en alleen daar luistert hij. */
+    fun kies(s: Spoor, kanaal: Int): Int {
         val (kop, _) = vraag("SETUP", s.adres, "Transport: RTP/AVP/TCP;unicast;interleaved=$kanaal-${kanaal + 1}", if (s.terug) "Require: $TERUGPRATEN" else null)
         kop["session"]?.let { sessie = it.substringBefore(";").trim() }
+        return Regex("interleaved=(\\d+)").find(kop["transport"] ?: "")?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..254 } ?: kanaal
     }
 
     fun speel(praten: Boolean) { vraag("PLAY", url, "Range: npt=0.000-", if (praten) "Require: $TERUGPRATEN" else null); laatsteLevensteken = System.nanoTime() }

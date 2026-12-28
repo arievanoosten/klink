@@ -41,6 +41,9 @@ class Ha(private val o: Opslag) {
     @Volatile var leeft = false
         private set
     private val nr = AtomicInteger()
+    /** Krijgt de toestand per apparaat zodra die verandert. */
+    var bijStaat: ((String, String) -> Unit)? = null
+    var bijWeg: (() -> Unit)? = null
     private val wacht = ConcurrentHashMap<Int, CompletableDeferred<Any?>>()
 
     private suspend fun token(vararg v: Pair<String, String>): JSONObject = withContext(Dispatchers.IO) {
@@ -71,6 +74,11 @@ class Ha(private val o: Opslag) {
                     "auth_required" -> webSocket.send(JSONObject().put("type", "auth").put("access_token", t).toString())
                     "auth_ok" -> { leeft = true; klaar.complete(Unit) }
                     "auth_invalid" -> klaar.completeExceptionally(HaFout("Home Assistant weigert de inlog."))
+                    "event" -> m.optJSONObject("event")?.let { e ->
+                        e.optJSONObject("a")?.let { a -> a.keys().forEach { k -> bijStaat?.invoke(k, a.getJSONObject(k).optString("s")) } }
+                        e.optJSONObject("c")?.let { a -> a.keys().forEach { k -> a.getJSONObject(k).optJSONObject("+")?.optString("s")?.takeIf { it.isNotEmpty() }?.let { bijStaat?.invoke(k, it) } } }
+                        e.optJSONArray("r")?.let { r -> repeat(r.length()) { i -> bijStaat?.invoke(r.getString(i), "unavailable") } }
+                    }
                     "result" -> wacht.remove(m.getInt("id"))?.let {
                         if (m.optBoolean("success")) it.complete(m.opt("result"))
                         else it.completeExceptionally(HaWeigering(m.optJSONObject("error")?.optString("message") ?: "Onbekende fout"))
@@ -87,6 +95,7 @@ class Ha(private val o: Opslag) {
                 klaar.completeExceptionally(f)
                 wacht.values.forEach { it.completeExceptionally(f) }
                 wacht.clear()
+                bijWeg?.invoke()
             }
         })
         opTijd { klaar.await() }

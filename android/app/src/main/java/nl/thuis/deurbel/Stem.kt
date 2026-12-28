@@ -48,6 +48,12 @@ class Pcm(val klok: Int, val monsters: ShortArray) {
     }
 
     companion object {
+        /** Drie keer twee uitstervende tonen. */
+        fun dingdong(klok: Int = 8000) = Pcm(klok, ShortArray(klok * 6) { i ->
+            val t = (i % (klok * 2)) / klok.toDouble(); val (f, s) = if (t < .5) 880.0 to t else 698.5 to t - .5
+            (Math.sin(2 * Math.PI * f * s) * 14000 * Math.exp(-4 * s)).toInt().toShort()
+        })
+
         fun vanWav(b: ByteArray): Pcm? {
             if (b.size < 44 || String(b, 0, 4) != "RIFF" || String(b, 8, 4) != "WAVE") return null
             val w = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)

@@ -26,6 +26,15 @@ open class Opslag(ctx: Context) {
     /** Het slot in Home Assistant, of leeg als er geen is gekozen. */
     var slot: String by Tekst("slot")
     var slotNaam: String by Tekst("slotNaam")
+    /** Een deurcontact in Home Assistant, of leeg. */
+    var contact: String by Tekst("contact")
+    var contactNaam: String by Tekst("contactNaam")
+
+    /** Hoe hard de bezoeker jou moet horen. Klink zet de deurbel hierop zodra je gaat praten. */
+    var stemVolume: Int
+        get() = p.getInt("stemVolume", 80)
+        set(v) = p.edit().putInt("stemVolume", v).apply()
+
     /** Openen met een code in plaats van met de klink. */
     var metCode: Boolean
         get() = p.getBoolean("metCode", false)

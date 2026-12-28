@@ -87,10 +87,48 @@ fun DeurRaam(m: Modifier, beeld: @Composable () -> Unit) = BoxWithConstraints(m.
     }
 }
 
+/** Op slot doen (één tik) en openen (via de deurklink). [vlak] is de achtergrond van de gewone knop. */
+@Composable
+fun DeurKnoppen(d: DeurStand, bezig: Boolean, toch: Boolean, vlak: Color, opSlot: () -> Unit, openen: () -> Unit, m: Modifier = Modifier) = Row(m.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+    @Composable
+    fun tegel(kop: String, icoon: String, vlak: Color, op: Color, doe: (() -> Unit)?) = Row(
+        Modifier.weight(1f).fillMaxHeight().heightIn(min = 58.dp).clip(RoundedCornerShape(22.dp)).background(vlak).then(if (doe != null) Modifier.clickable(onClick = doe) else Modifier).padding(12.dp, 10.dp),
+        Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically
+    ) { Icoon(icoon, Modifier.size(25.dp), op); Kop(kop, 18, kleur = op) }
+    when {
+        bezig -> tegel("Gaat op slot…", Teken.SLOT, vlak, Kleur.pruim, null)
+        toch -> tegel("Toch op slot?", Teken.SLOT, Kleur.geel, Kleur.pruim, opSlot)
+        d.opSlot -> tegel("Op slot", Teken.JA, Kleur.groen, Color.White, null)
+        else -> tegel("Afsluiten", Teken.SLOT_OPEN, vlak, Kleur.pruim, opSlot)
+    }
+    tegel("Openen", Teken.KLINK, Kleur.koraal, Kleur.pruim, openen)
+}
+
+/** Het witte vlak met de deurklink of de code, onderaan elk scherm waar de deur open kan. */
+@Composable
+fun DeurPaneel(paneel: Paneel, code: String, opening: Boolean, naar: (Paneel) -> Unit, open: () -> Unit, m: Modifier = Modifier) = Column(
+    m.fillMaxWidth().background(Color.White, RoundedCornerShape(34.dp, 34.dp, 0.dp, 0.dp)).pointerInput(Unit) {}.navigationBarsPadding().padding(22.dp, 24.dp, 22.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally
+) {
+    if (paneel == Paneel.KLINK) Klinken(opening, open) else Code(code, opening, open)
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
+        TekstKnop("Terug", aan = !opening) { naar(Paneel.GESPREK) }
+        TekstKnop(if (paneel == Paneel.KLINK) "Liever een code" else "Liever de klink", aan = !opening) { naar(if (paneel == Paneel.KLINK) Paneel.CODE else Paneel.KLINK) }
+    }
+}
+
+/** Legt het openen van de deur over een ander scherm heen. */
+@Composable
+fun DeurOver(paneel: Paneel, code: String, opening: Boolean, terugNaar: String, naar: (Paneel) -> Unit, open: () -> Unit) {
+    if (paneel == Paneel.KLINK || paneel == Paneel.CODE) Box(Modifier.fillMaxSize().background(Kleur.pruim.copy(alpha = .55f)).clickable(null, null) { if (!opening) naar(Paneel.GESPREK) }, Alignment.BottomCenter) {
+        DeurPaneel(paneel, code, opening, naar, open)
+    }
+    if (paneel == Paneel.OPEN) OpenScherm(terugNaar) { naar(Paneel.GESPREK) }
+}
+
 @Composable
 fun StartScherm(
     naam: String, status: String, laatst: Bezoek?, update: String?, fout: String?, bezig: Boolean,
-    beeld: @Composable () -> Unit, kijk: () -> Unit, instellingen: () -> Unit, werkBij: () -> Unit,
+    deur: (@Composable () -> Unit)?, beeld: @Composable () -> Unit, kijk: () -> Unit, praat: () -> Unit, instellingen: () -> Unit, werkBij: () -> Unit,
 ) = Column(Modifier.fillMaxSize().background(Kleur.koraal).systemBarsPadding()) {
     Row(Modifier.fillMaxWidth().padding(26.dp, 22.dp, 20.dp, 0.dp), Arrangement.SpaceBetween) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) { Kop(naam, 42); Text(status, fontWeight = FontWeight(500)) }
@@ -103,7 +141,8 @@ fun StartScherm(
     Column(Modifier.padding(12.dp).fillMaxWidth().background(Color.White, RoundedCornerShape(32.dp)).padding(16.dp), Arrangement.spacedBy(12.dp)) {
         fout?.let { Waarschuwing(it) }
         update?.let { Knop(it, vlak = Kleur.geel, op = Kleur.pruim, aan = !bezig, doe = werkBij) }
-        Knop("Kijken en praten", doe = kijk)
+        deur?.invoke()
+        Knop("Praten met de bezoeker", icoon = Teken.MIC, doe = praat)
         if (laatst != null) Row(Modifier.fillMaxWidth().padding(4.dp, 2.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
             Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Kleur.blos), Alignment.Center) {
                 if (laatst.foto != null) Image(laatst.foto, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Icoon(Teken.BEL)
@@ -145,7 +184,7 @@ fun MetBeeld(verhouding: Float, beeld: @Composable () -> Unit, inhoud: @Composab
 @Composable
 fun OproepScherm(
     naam: String, wacht: String?, fout: String?, antwoorden: List<String>, gezegd: String?,
-    opnieuw: () -> Unit, zeg: (String) -> Unit, weiger: () -> Unit, neemOp: () -> Unit,
+    deur: (@Composable () -> Unit)?, opnieuw: () -> Unit, zeg: (String) -> Unit, weiger: () -> Unit, neemOp: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     Box(Modifier.fillMaxWidth().fillMaxHeight(.74f)) {
         Box(Modifier.fillMaxWidth().height(230.dp).background(Brush.verticalGradient(listOf(Kleur.pruim.copy(alpha = .86f), Kleur.pruim.copy(alpha = 0f)))))
@@ -153,11 +192,12 @@ fun OproepScherm(
         Box(Modifier.align(Alignment.Center)) { Melding(fout ?: wacht, if (fout != null) "Opnieuw proberen" else null, opnieuw) }
     }
     Column(Modifier.systemBarsPadding().padding(28.dp, 30.dp)) { Kop(naam, 46, kleur = Color.White); Text("Er staat iemand voor de deur", Modifier.padding(top = 6.dp), color = Color.White, fontSize = 18.sp) }
-    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 22.dp), Arrangement.spacedBy(26.dp)) {
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp), Arrangement.spacedBy(16.dp)) {
         if (gezegd != null) Text(gezegd, Modifier.padding(horizontal = 24.dp).background(Kleur.geel, RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp)).padding(16.dp, 13.dp), fontWeight = FontWeight(600))
         else if (antwoorden.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp)) {
             antwoorden.forEach { a -> Text(a, Modifier.clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp)).background(Color.White).clickable { zeg(a) }.padding(16.dp, 13.dp), fontWeight = FontWeight(600)) }
         }
+        if (deur != null) Box(Modifier.padding(horizontal = 24.dp)) { deur() }
         Row(Modifier.fillMaxWidth().padding(horizontal = 38.dp), Arrangement.SpaceBetween) {
             Rond("Weigeren", Teken.WEG, Kleur.rood, Color.White, 84.dp, weiger)
             Box {
@@ -172,8 +212,8 @@ fun OproepScherm(
 /** Alles van het gesprek onder het beeld. [paneel] bepaalt of je praat of de deur opent. */
 @Composable
 fun GesprekScherm(
-    naam: String, tijd: String, hoogte: (Int) -> Unit, wacht: String?, fout: String?, paneel: Paneel, code: String, slot: Boolean, opening: Boolean,
-    strook: Strook, mic: Boolean, geluid: Boolean, opnieuw: () -> Unit, zetMic: () -> Unit, zetGeluid: () -> Unit, ophangen: () -> Unit,
+    naam: String, tijd: String, hoogte: (Int) -> Unit, wacht: String?, fout: String?, paneel: Paneel, code: String, deur: (@Composable () -> Unit)?, opening: Boolean,
+    strook: Strook, niveau: () -> Float, mic: Boolean, geluid: Boolean, opnieuw: () -> Unit, zetMic: () -> Unit, zetGeluid: () -> Unit, ophangen: () -> Unit,
     naar: (Paneel) -> Unit, open: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     val onder = with(LocalDensity.current) { 34.dp.roundToPx() } // het beeld loopt door achter de ronde hoeken
@@ -187,21 +227,15 @@ fun GesprekScherm(
             Box(Modifier.align(Alignment.Center)) { Melding(fout ?: wacht, if (fout != null) "Opnieuw proberen" else null, opnieuw) }
         }
         val vorm = RoundedCornerShape(34.dp, 34.dp, 0.dp, 0.dp)
-        if (paneel == Paneel.KLINK || paneel == Paneel.CODE) Column(
-            Modifier.fillMaxWidth().background(Color.White, vorm).pointerInput(Unit) {}.navigationBarsPadding().padding(22.dp, 24.dp, 22.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (paneel == Paneel.KLINK) Klinken(opening, open) else Code(code, opening, open)
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) {
-                TekstKnop("Terug", aan = !opening) { naar(Paneel.GESPREK) }
-                TekstKnop(if (paneel == Paneel.KLINK) "Liever een code" else "Liever de klink", aan = !opening) { naar(if (paneel == Paneel.KLINK) Paneel.CODE else Paneel.KLINK) }
-            }
-        } else Column(
+        if (paneel == Paneel.KLINK || paneel == Paneel.CODE) DeurPaneel(paneel, code, opening, naar, open)
+        else Column(
             Modifier.fillMaxWidth().background(Kleur.pruim, vorm).pointerInput(Unit) {}.navigationBarsPadding().padding(20.dp, 20.dp, 20.dp, 22.dp), Arrangement.spacedBy(18.dp)
         ) {
             Row(Modifier.fillMaxWidth().background(if (strook.let) Kleur.geel else Color.White.copy(alpha = .1f), RoundedCornerShape(20.dp)).padding(17.dp, 11.dp, 11.dp, 11.dp).heightIn(min = 46.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 val op = if (strook.let) Kleur.pruim else Color.White
                 Column(Modifier.weight(1f)) { Text(strook.kop, color = op, fontWeight = FontWeight(600)); Text(strook.uitleg, color = op, fontSize = 15.sp) }
+                if (strook.knop == null && mic) Stemmeter(niveau)
                 if (strook.knop != null) Text(strook.knop, Modifier.clip(RoundedCornerShape(14.dp)).background(if (strook.let) Kleur.pruim else Color.White).clickable(onClick = strook.doe).padding(15.dp, 13.dp),
                     color = if (strook.let) Color.White else Kleur.pruim, fontWeight = FontWeight(600))
             }
@@ -211,10 +245,24 @@ fun GesprekScherm(
                 Rond(if (geluid) "Geluid aan" else "Geluid uit", if (geluid) Teken.GELUID else Teken.GELUID_UIT, if (geluid) Color.White else uit, if (geluid) Kleur.pruim else Color.White, doe = zetGeluid)
                 Rond("Ophangen", Teken.WEG, Kleur.rood, Color.White, doe = ophangen)
             }
-            if (slot) Knop("Deur openen", vlak = Kleur.koraal, op = Kleur.pruim, icoon = Teken.KLINK, hoogte = 64.dp) { naar(Paneel.KLINK) }
+            deur?.invoke()
         }
     }
-    if (paneel == Paneel.OPEN) OpenScherm { naar(Paneel.GESPREK) }
+    if (paneel == Paneel.OPEN) OpenScherm("Terug naar het gesprek") { naar(Paneel.GESPREK) }
+}
+
+/** Beweegt mee met je stem, zodat je ziet dat de microfoon je hoort. */
+@Composable
+private fun Stemmeter(niveau: () -> Float) {
+    var n by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { while (true) { n = niveau(); delay(80) } }
+    Canvas(Modifier.size(42.dp, 30.dp).semantics { contentDescription = "Geluidsniveau van je stem" }) {
+        val b = size.width / 9
+        listOf(.45f, .75f, 1f, .75f, .45f).forEachIndexed { i, d ->
+            val h = (size.height * (.16f + .84f * n * d)).coerceAtMost(size.height)
+            drawRoundRect(Color(0xFF6FE3B5), Offset(i * 2 * b, (size.height - h) / 2), Size(b, h), androidx.compose.ui.geometry.CornerRadius(b / 2))
+        }
+    }
 }
 
 /** Wat de bezoeker merkt, met zo nodig de knop om dat te verhelpen. */
@@ -301,7 +349,7 @@ private fun Code(code: String, opening: Boolean, open: () -> Unit) {
 }
 
 @Composable
-private fun OpenScherm(terug: () -> Unit) {
+private fun OpenScherm(knop: String, terug: () -> Unit) {
     LaunchedEffect(Unit) { delay(6_000); terug() }
     Column(Modifier.fillMaxSize().background(Kleur.geel).clickable(null, null) {}.systemBarsPadding().padding(24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Canvas(Modifier.size(220.dp, 266.dp)) { scale(size.width / 56f, Offset.Zero) { translate(-28f, -20f) {
@@ -311,6 +359,6 @@ private fun OpenScherm(terug: () -> Unit) {
         } } }
         Kop("De deur is open", 42, uitlijnen = TextAlign.Center)
         Text("Het slot heeft dit bevestigd")
-        Knop("Terug naar het gesprek", Modifier.padding(top = 12.dp), doe = terug)
+        Knop(knop, Modifier.padding(top = 12.dp), doe = terug)
     }
 }

@@ -45,13 +45,13 @@ class Kijker(private val o: Opslag, private val vlak: Surface, private val bijBe
             val v = sporen.firstOrNull { it.soort == "video" } ?: throw RtspFout("De deurbel stuurt geen beeld.")
             if (v.codec != "H264") throw RtspFout("De deurbel stuurt beeld in ${v.codec}; de app kent alleen H264.")
             val a = sporen.firstOrNull { it.soort == "audio" && !it.terug && it.codec in listOf("MPEG4-GENERIC", "PCMU", "PCMA") }
-            r.kies(v, 0)
+            val kv = r.kies(v, 0)
             a?.let { r.kies(it, 2); klank = Klank(it) }
             r.speel(false)
             val h = H264(v.fmtp["sprop-parameter-sets"])
             r.lees { k, p ->
                 if (dicht) return@lees
-                if (k == 0) h.pakket(p)?.let { (beeld, _) -> toon(h, beeld) } else klank?.pakket(p, geluidAan)
+                if (k == kv) h.pakket(p)?.let { (beeld, _) -> toon(h, beeld) } else klank?.pakket(p, geluidAan)
             }
         } catch (e: Throwable) {
             if (!dicht) hoofd.post { if (!dicht) bijFout(uitleg(e)) }
@@ -144,6 +144,15 @@ class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val 
     @Volatile private var r: Rtsp? = null
     @Volatile private var dicht = false
     @Volatile var micAan = true
+    private var kanaal = 4
+
+    /** Hoe hard de microfoon je hoort, van 0 tot 1. */
+    @Volatile var niveau = 0f
+        private set
+
+    /** Wat er naar de deurbel ging, voor de praattest. */
+    @Volatile var verslag = ""
+        private set
 
     fun start() = thread(name = "prater") {
         try {
@@ -163,7 +172,7 @@ class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val 
         val s = sporen.firstOrNull { it.terug && it.codec in listOf("PCMU", "PCMA") }
             ?: throw RtspFout("Deze deurbel biedt geen terugpraten aan" + (sporen.firstOrNull { it.terug }?.let { " in een formaat dat de app kent (${it.codec})" } ?: "") + ".")
         if (metBeeld) v.kies(sporen.first { it.soort == "video" }, 0)
-        v.kies(s, 4)
+        kanaal = v.kies(s, 4)
         v.speel(true)
         return v to s
     }
@@ -176,10 +185,11 @@ class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val 
             if (dicht) return
             val van = (k - stil) * n
             val data = ByteArray(n) { i -> val x = pcm.getOrElse(van + i) { 0 }; if (s.codec == "PCMU") G711.naarU(x) else G711.naarA(x) }
-            v.zend(4, Rtp.maak(s.pt, nr, tijd, bron, k == 0, data))
+            v.zend(kanaal, Rtp.maak(s.pt, nr, tijd, bron, k == 0, data))
             nr = (nr + 1) and 0xFFFF; tijd += n
             val wacht = start + (k + 1) * 20_000_000L - System.nanoTime(); if (wacht > 0) Thread.sleep(wacht / 1_000_000, (wacht % 1_000_000).toInt())
         }
+        verslag = "$stukken pakketten ${s.codec} op kanaal $kanaal"
         hoofd.post { if (!dicht) { dicht = true; bijKlaar() } }
     }
 
@@ -200,8 +210,10 @@ class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val 
                 while (g < n && !dicht) { val x = mic.read(pcm, g, n - g); if (x < 0) throw RtspFout("De microfoon stopte onverwacht."); g += x }
                 if (dicht) break
                 val aan = micAan
+                var top = 0; if (aan) for (x in pcm) top = maxOf(top, kotlin.math.abs(x.toInt()))
+                niveau = maxOf(top / 12000f, niveau * .85f).coerceAtMost(1f)
                 val data = ByteArray(n) { i -> val x = if (aan) pcm[i] else 0; if (s.codec == "PCMU") G711.naarU(x) else G711.naarA(x) }
-                v.zend(4, Rtp.maak(s.pt, nr, tijd, bron, eerste, data))
+                v.zend(kanaal, Rtp.maak(s.pt, nr, tijd, bron, eerste, data))
                 nr = (nr + 1) and 0xFFFF; tijd += n; eerste = false
             }
         } finally { echo?.release(); ruis?.release(); runCatching { mic.stop() }; mic.release() }
