@@ -19,9 +19,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-class HaFout(m: String) : Exception(m)
+open class HaFout(m: String) : Exception(m)
 
-/** Home Assistant is er alleen om deze telefoon te wekken: hier stellen we die automation in en doen we de proefoproep. */
+/** Home Assistant heeft de opdracht ontvangen en afgewezen. */
+class HaWeigering(m: String) : HaFout(m)
+
+/** Home Assistant wekt deze telefoon en bedient het slot. Beeld en geluid lopen er niet langs. */
 class Ha(private val o: Opslag) {
     companion object {
         val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build()
@@ -34,6 +37,9 @@ class Ha(private val o: Opslag) {
     }
 
     private var ws: WebSocket? = null
+    private var pas = ""
+    @Volatile var leeft = false
+        private set
     private val nr = AtomicInteger()
     private val wacht = ConcurrentHashMap<Int, CompletableDeferred<Any?>>()
 
@@ -56,18 +62,18 @@ class Ha(private val o: Opslag) {
     }
 
     suspend fun verbind() {
-        val t = toegang()
+        val t = toegang().also { pas = it }
         val klaar = CompletableDeferred<Unit>()
         ws = http.newWebSocket(Request.Builder().url("${o.url}/api/websocket").build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val m = JSONObject(text)
                 when (m.getString("type")) {
                     "auth_required" -> webSocket.send(JSONObject().put("type", "auth").put("access_token", t).toString())
-                    "auth_ok" -> klaar.complete(Unit)
+                    "auth_ok" -> { leeft = true; klaar.complete(Unit) }
                     "auth_invalid" -> klaar.completeExceptionally(HaFout("Home Assistant weigert de inlog."))
                     "result" -> wacht.remove(m.getInt("id"))?.let {
                         if (m.optBoolean("success")) it.complete(m.opt("result"))
-                        else it.completeExceptionally(HaFout(m.optJSONObject("error")?.optString("message") ?: "Onbekende fout"))
+                        else it.completeExceptionally(HaWeigering(m.optJSONObject("error")?.optString("message") ?: "Onbekende fout"))
                     }
                 }
             }
@@ -76,6 +82,7 @@ class Ha(private val o: Opslag) {
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = weg(reason)
 
             private fun weg(waarom: String?) {
+                leeft = false
                 val f = HaFout("Geen verbinding met Home Assistant" + if (waarom.isNullOrBlank()) "." else ": $waarom")
                 klaar.completeExceptionally(f)
                 wacht.values.forEach { it.completeExceptionally(f) }
@@ -103,7 +110,16 @@ class Ha(private val o: Opslag) {
         return opTijd { d.await() }
     }
 
+    /** De toestand van één apparaat, zoals "open" of "locked". */
+    suspend fun staat(entiteit: String): String = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url("${o.url}/api/states/$entiteit").header("Authorization", "Bearer $pas").build()).execute().use {
+            if (!it.isSuccessful) throw HaFout("Home Assistant gaf fout ${it.code}.")
+            JSONObject(it.body!!.string()).getString("state")
+        }
+    }
+
     fun sluit() {
+        leeft = false
         ws?.close(1000, null)
         ws = null
     }

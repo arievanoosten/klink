@@ -12,7 +12,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Instellingen van deze telefoon. Inloggegevens staan versleuteld met een sleutel uit de Android Keystore. */
-class Opslag(ctx: Context) {
+open class Opslag(ctx: Context) {
     private val p = ctx.getSharedPreferences("deurbel", Context.MODE_PRIVATE)
 
     var url: String by Tekst("url")
@@ -23,6 +23,23 @@ class Opslag(ctx: Context) {
     var naam: String by Tekst("naam", "Voordeur")
     var knop: String by Tekst("knop")
     var toestel: String by Tekst("toestel")
+    /** Het slot in Home Assistant, of leeg als er geen is gekozen. */
+    var slot: String by Tekst("slot")
+    var slotNaam: String by Tekst("slotNaam")
+    /** Openen met een code in plaats van met de klink. */
+    var metCode: Boolean
+        get() = p.getBoolean("metCode", false)
+        set(v) = p.edit().putBoolean("metCode", v).apply()
+
+    /** Laatste keer dat er werd aangebeld. De foto blijft op deze telefoon. */
+    var gebeld: Long
+        get() = p.getLong("gebeld", 0)
+        set(v) = p.edit().putLong("gebeld", v).apply()
+    var gebeldOpgenomen: Boolean
+        get() = p.getBoolean("gebeldOpgenomen", false)
+        set(v) = p.edit().putBoolean("gebeldOpgenomen", v).apply()
+    val foto = java.io.File(ctx.filesDir, "laatste.jpg")
+
     var klaar: Boolean
         get() = p.getBoolean("klaar", false)
         set(v) = p.edit().putBoolean("klaar", v).apply()
@@ -32,7 +49,7 @@ class Opslag(ctx: Context) {
         get() = p.getString("sleutel", null) ?: ("k" + ByteArray(16).also { SecureRandom().nextBytes(it) }
             .joinToString("") { "%02x".format(it) }).also { p.edit().putString("sleutel", it).apply() }
 
-    var verversToken: String? by Geheim("token")
+    open var verversToken: String? by Geheim("token")
     var wachtwoord: String? by Geheim("wachtwoord")
 
     private inner class Geheim(val k: String) {

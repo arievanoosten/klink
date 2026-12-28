@@ -1,56 +1,40 @@
 package nl.thuis.deurbel
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.SurfaceTexture
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.graphics.SurfaceTexture
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.SystemBarStyle
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import kotlin.concurrent.thread
 
 /** Het oproepscherm en het gesprek. Beeld start meteen; de bezoeker hoort pas iets na Opnemen. */
 class OproepActivity : ComponentActivity() {
@@ -72,8 +56,23 @@ class OproepActivity : ComponentActivity() {
     private var mic by mutableStateOf(true)
     private var geluid by mutableStateOf(true)
     private var volume by mutableStateOf<Int?>(null)
-    private var aanpassen by mutableStateOf(false)
-    private var vullend by mutableStateOf(false)
+    private var kijkt by mutableStateOf(false)
+    private var paneel by mutableStateOf(Paneel.GESPREK)
+    private var code by mutableStateOf("")
+    private var opening by mutableStateOf(false)
+    private var slotMelding by mutableStateOf<String?>(null)
+    private var sinds by mutableLongStateOf(0L)
+    private var slot: Slot? = null
+    private var ontgrendelt = false
+    private var gestopt = false
+
+    /** Korte antwoorden zonder op te nemen; alleen als de telefoon een Nederlandse stem heeft. */
+    private var stem: Stem? = null
+    private var stemKlaar by mutableStateOf(false)
+    private var gezegd by mutableStateOf<String?>(null)
+    private var bode: Prater? = null
+    private var beeldVlak: TextureView? = null
+    private var fotoNodig = false
 
     private val stop = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = finishAndRemoveTask() }
     private val verlopen = Runnable { if (!opgenomen) finishAndRemoveTask() }
@@ -90,14 +89,17 @@ class OproepActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, stop, IntentFilter(Oproep.STOP), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent { Thema { Scherm() } }
         leesVolume()
+        stem = Stem(this) { stemKlaar = it }
         modus(intent)
     }
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); modus(i) }
 
     private fun modus(i: Intent) {
-        if (i.getStringExtra("modus") == "opnemen") neemOp()
-        else if (i.getStringExtra("modus") == "kijken") { if (!opgenomen) mic = false; neemOp() }
+        val m = i.getStringExtra("modus")
+        if (m != "kijken" && !o.foto.exists()) fotoNodig = true
+        if (m == "opnemen") neemOp()
+        else if (m == "kijken") { if (!opgenomen) { mic = false; kijkt = true }; neemOp() }
         else if (!opgenomen) { hoofd.removeCallbacks(verlopen); hoofd.postDelayed(verlopen, Oproep.DUUR_MS) }
     }
 
@@ -105,10 +107,10 @@ class OproepActivity : ComponentActivity() {
         val v = vlak ?: return
         fout = null; heeftBeeld = false
         kijker?.sluit()
-        kijker = Kijker(o, v, { verhouding = it; heeftBeeld = true }, { fout = it; heeftBeeld = false }).also { it.geluidAan = opgenomen && geluid; it.start() }
+        kijker = Kijker(o, v, { verhouding = it; heeftBeeld = true; bewaarFoto() }, { fout = it; heeftBeeld = false }).also { it.geluidAan = opgenomen && geluid; it.start() }
     }
 
-    private fun opnieuw() { kijken(); leesVolume(); if (opgenomen && prater == null) startPraten() }
+    private fun opnieuw() { kijken(); leesVolume(); if (opgenomen && !kijkt && prater == null) startPraten() }
 
     private fun leesVolume() { lifecycleScope.launch {
         try { volume = Reolink(o).volumes().spreek } catch (e: CancellationException) { throw e } catch (e: Exception) { volume = null }
@@ -119,9 +121,75 @@ class OproepActivity : ComponentActivity() {
         catch (e: Exception) { fout = "Het volume is niet aangepast."; leesVolume() }
     } }
 
+    /** Eén foto van de bezoeker voor het startscherm. Blijft op deze telefoon en wordt bij de volgende bel vervangen. */
+    private fun bewaarFoto() {
+        if (!fotoNodig) return
+        fotoNodig = false
+        hoofd.postDelayed({
+            val b = runCatching { beeldVlak?.getBitmap(480, 360) }.getOrNull() ?: return@postDelayed
+            thread { runCatching { o.foto.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } } }
+        }, 900)
+    }
+
+    private fun zeg(t: String) {
+        gezegd = "$t…"
+        Oproep.stil(this)
+        hoofd.removeCallbacks(verlopen); hoofd.postDelayed(verlopen, Oproep.DUUR_MS)
+        stem?.maak(t) { p ->
+            if (opgenomen) return@maak
+            if (p == null) { gezegd = null; fout = "Dit antwoord uitspreken lukte niet."; return@maak }
+            bode = Prater(o, p, { bode?.sluit(); bode = null
+                gezegd = "Gezegd: $t" + (volume?.takeIf { it < 25 }?.let { ". Het spreekvolume staat wel laag ($it)." } ?: "")
+                hoofd.postDelayed({ gezegd = null }, 4_000)
+            }, { bode?.sluit(); bode = null; gezegd = null; fout = it }).also { it.start() }
+        } ?: run { gezegd = null }
+    }
+
+    private fun naar(p: Paneel) {
+        slotMelding = null
+        if (p == Paneel.GESPREK || p == Paneel.OPEN) { paneel = p; return }
+        val doel = if (paneel == Paneel.GESPREK) { if (o.metCode) Paneel.CODE else Paneel.KLINK } else p
+        ontgrendeld {
+            code = ('0'..'9').shuffled(java.security.SecureRandom()).take(4).joinToString("")
+            paneel = doel
+            val s = slot ?: Slot(o).also { slot = it }
+            lifecycleScope.launch { try { s.bereidVoor() } catch (e: CancellationException) { throw e } catch (e: Exception) { } }
+        }
+    }
+
+    /** Wie een vergrendelde telefoon vindt, mag wel opnemen maar niet de deur openen: eerst vingerafdruk of toestelcode. */
+    private fun ontgrendeld(doe: () -> Unit) {
+        val km = getSystemService(KeyguardManager::class.java)
+        if (!km.isKeyguardLocked) { doe(); return }
+        ontgrendelt = true
+        fun klaar() { ontgrendelt = false; if (gestopt) finishAndRemoveTask() }
+        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() { ontgrendelt = false; doe() }
+            override fun onDismissCancelled() = klaar()
+            override fun onDismissError() = klaar()
+        })
+    }
+
+    private fun openDeur() {
+        if (opening || getSystemService(KeyguardManager::class.java).isDeviceLocked) return
+        opening = true
+        val s = slot ?: Slot(o).also { slot = it }
+        lifecycleScope.launch {
+            try {
+                if (s.open()) paneel = Paneel.OPEN
+                else { paneel = Paneel.GESPREK; slotMelding = "Het slot heeft de opdracht aangenomen, maar meldt niet dat het open is." }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { paneel = Paneel.GESPREK; slotMelding = if (e is HaFout) e.message else "Het slot bevestigt niets. Kijk eerst of de deur open is." }
+            finally { opening = false }
+        }
+    }
+
     private fun neemOp() {
         if (opgenomen) return
         opgenomen = true
+        sinds = SystemClock.elapsedRealtime()
+        if (!kijkt) o.gebeldOpgenomen = true
+        bode?.sluit(); bode = null; gezegd = null
         hoofd.removeCallbacks(verlopen)
         Oproep.stil(this)
         val am = getSystemService(AudioManager::class.java)
@@ -131,11 +199,14 @@ class OproepActivity : ComponentActivity() {
         } else @Suppress("DEPRECATION") { am.isSpeakerphoneOn = true }
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
         kijker?.geluidAan = geluid
-        startPraten()
+        if (!kijkt) startPraten() // alleen kijken laat het praatkanaal van de deurbel met rust
     }
 
     // Weg uit het gesprek (startscherm, andere app, scherm uit) is ophangen: de microfoon blijft nooit ongemerkt open.
-    override fun onStop() { super.onStop(); if (opgenomen && !isChangingConfigurations) finishAndRemoveTask() }
+    // Alleen het ontgrendelscherm telt niet mee: dat hoort bij het openen van de deur.
+    override fun onStop() { super.onStop(); gestopt = true; if (opgenomen && !ontgrendelt && !isChangingConfigurations) finishAndRemoveTask() }
+
+    override fun onStart() { super.onStart(); gestopt = false }
 
     private fun startPraten() {
         if (prater != null) return
@@ -143,14 +214,14 @@ class OproepActivity : ComponentActivity() {
             vraagMic.launch(Manifest.permission.RECORD_AUDIO); return
         }
         pratenKlaar = false
-        prater = Prater(o, { pratenKlaar = true }, { prater?.sluit(); prater = null; pratenKlaar = false; fout = it }).also { it.micAan = mic; it.start() }
+        prater = Prater(o, null, { pratenKlaar = true }, { prater?.sluit(); prater = null; pratenKlaar = false; fout = it }).also { it.micAan = mic; it.start() }
     }
 
     override fun onDestroy() {
         hoofd.removeCallbacksAndMessages(null)
         unregisterReceiver(stop)
         Oproep.stil(this)
-        prater?.sluit(); kijker?.sluit()
+        prater?.sluit(); bode?.sluit(); kijker?.sluit(); stem?.sluit(); slot?.sluit()
         vlak = null
         val am = getSystemService(AudioManager::class.java)
         if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()
@@ -159,93 +230,45 @@ class OproepActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Scherm() = Column(Modifier.fillMaxSize().background(Kleur.email).systemBarsPadding()) {
-        if (!opgenomen) {
-            Column(Modifier.padding(20.dp).border(3.dp, Color.White, RoundedCornerShape(10.dp)).padding(start = 22.dp, end = 28.dp, top = 18.dp, bottom = 12.dp)) {
-                Kop(o.naam, 38)
-                Text("Er wordt aangebeld", color = Color.White, fontSize = 17.sp)
-            }
-        } else Kop(o.naam, 24, m = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 12.dp))
-
-        Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().clickable(onClickLabel = "Beeld vergroten of verkleinen") { vullend = !vullend }, Alignment.Center) {
-            AndroidView(
-                factory = { c -> TextureView(c).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(t: SurfaceTexture, b: Int, h: Int) { vlak = Surface(t); kijken() }
-                        override fun onSurfaceTextureSizeChanged(t: SurfaceTexture, b: Int, h: Int) {}
-                        override fun onSurfaceTextureUpdated(t: SurfaceTexture) {}
-                        override fun onSurfaceTextureDestroyed(t: SurfaceTexture): Boolean { kijker?.sluit(); kijker = null; vlak = null; return true }
-                    }
-                } },
-                modifier = if (vullend) Modifier.fillMaxHeight().wrapContentWidth(unbounded = true).aspectRatio(verhouding, true) else Modifier.fillMaxWidth().aspectRatio(verhouding)
-            )
-            if (!heeftBeeld || fout != null) Column(
-                Modifier.fillMaxWidth().padding(24.dp).background(Kleur.email, RoundedCornerShape(12.dp)).padding(16.dp),
-                Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally
-            ) {
-                Text(fout ?: "Beeld van de deurbel ophalen", color = Color.White, fontSize = 17.sp, textAlign = TextAlign.Center)
-                if (fout != null) Knop("Opnieuw proberen", vlak = Color.White, op = Kleur.email) { opnieuw() }
-            }
+    private fun Beeld() = AndroidView({ c -> TextureView(c).apply {
+        beeldVlak = this
+        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(t: SurfaceTexture, b: Int, h: Int) { vlak = Surface(t); kijken() }
+            override fun onSurfaceTextureSizeChanged(t: SurfaceTexture, b: Int, h: Int) {}
+            override fun onSurfaceTextureUpdated(t: SurfaceTexture) {}
+            override fun onSurfaceTextureDestroyed(t: SurfaceTexture): Boolean { kijker?.sluit(); kijker = null; vlak = null; return true }
         }
-        if (opgenomen) GesprekPaneel() else Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp), Arrangement.spacedBy(16.dp)) {
-            Knop("Niet opnemen", Modifier.weight(1f), Kleur.rood, hoogte = 84) { finishAndRemoveTask() }
-            Knop("Opnemen", Modifier.weight(1f), Color.White, Kleur.email, hoogte = 84) { neemOp() }
-        }
-        if (!opgenomen) Text(
-            "De bezoeker hoort je pas als je opneemt.", Modifier.fillMaxWidth().padding(16.dp, 18.dp, 16.dp, 24.dp),
-            color = Kleur.opEmail, textAlign = TextAlign.Center
-        )
-    }
+    } }, Modifier.fillMaxSize())
 
     @Composable
-    private fun GesprekPaneel() = Column(Modifier.padding(24.dp, 16.dp, 24.dp, 28.dp), Arrangement.spacedBy(20.dp)) {
-        val v = volume
-        val slecht = !mic || (v != null && v < 25)
-        val op = if (slecht) Kleur.opMessing else Color.White
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (slecht) Kleur.messing else Kleur.emailLicht)
-                .clickable(enabled = v != null) { aanpassen = !aanpassen }.padding(16.dp, 11.dp, 16.dp, 8.dp),
-            Arrangement.SpaceBetween, Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when {
-                        !mic || v == 0 -> "Bezoeker hoort jou niet"
-                        !pratenKlaar -> "Praten wordt gestart"
-                        slecht -> "Bezoeker hoort je slecht"
-                        else -> "Bezoeker kan je horen"
-                    }, color = op, fontSize = 17.sp, fontWeight = FontWeight(700)
-                )
-                Text(if (!mic) "Je microfoon staat uit" else if (v != null) "Spreekvolume $v van 100" else "Spreekvolume onbekend", color = op, fontSize = 15.sp)
-            }
-            if (v != null) Text(if (aanpassen) "Klaar" else "Aanpassen", color = op, fontWeight = FontWeight(700), textDecoration = TextDecoration.Underline)
-        }
-        if (aanpassen && v != null) Slider(
-            v.toFloat(), { volume = it.roundToInt() }, valueRange = 0f..100f, onValueChangeFinished = { volume?.let { zetVolume(it) } },
-            colors = androidx.compose.material3.SliderDefaults.colors(Kleur.messing, Kleur.messing, inactiveTrackColor = Kleur.emailLicht)
+    private fun Scherm() {
+        val wacht = if (heeftBeeld) null else "Beeld ophalen"
+        BackHandler(paneel != Paneel.GESPREK) { if (!opening) naar(Paneel.GESPREK) }
+        MetBeeld(verhouding, { Beeld() }) { hoogte -> if (!opgenomen) {
+            OproepScherm(o.naam, wacht, fout, if (stemKlaar) ANTWOORDEN else emptyList(), gezegd, ::opnieuw, ::zeg, { finishAndRemoveTask() }, ::neemOp)
+        } else {
+        var nu by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(Unit) { while (true) { nu = (SystemClock.elapsedRealtime() - sinds) / 1000; delay(1000) } }
+        GesprekScherm(
+            o.naam, "%d:%02d".format(nu / 60, nu % 60), hoogte, wacht, fout, paneel, code, o.slot.isNotEmpty(), opening, strook(), mic, geluid,
+            ::opnieuw, ::wisselMic, { geluid = !geluid; kijker?.geluidAan = geluid }, { finishAndRemoveTask() }, ::naar, ::openDeur
         )
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-            Rond(if (mic) "Praten aan" else "Praten uit", if (mic) Color.White else Kleur.emailLicht, if (mic) Kleur.email else Color.White,
-                "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" + if (mic) "" else "M4 3l16 18") {
-                mic = !mic; prater?.micAan = mic; if (mic && prater == null) startPraten()
-            }
-            Rond(if (geluid) "Geluid aan" else "Geluid uit", if (geluid) Color.White else Kleur.emailLicht, if (geluid) Kleur.email else Color.White,
-                "M4 9v6h4l5 4V5L8 9z" + if (geluid) "M17 9a4 4 0 0 1 0 6" else "M17 9l5 6M22 9l-5 6") {
-                geluid = !geluid; kijker?.geluidAan = geluid
-            }
-            Rond("Ophangen", Kleur.rood, Color.White, "M3 15c5-6 13-6 18 0l-3 3-4-2v-3a9 9 0 0 0-4 0v3l-4 2z") { finishAndRemoveTask() }
-        }
+        } }
     }
 
-    @Composable
-    private fun Rond(naam: String, vlak: Color, op: Color, pad: String, doe: () -> Unit) =
-        Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = doe).padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-            val p = remember(pad) { PathParser().parsePathString(pad).toPath() }
-            Box(Modifier.size(68.dp).background(vlak, CircleShape), Alignment.Center) {
-                androidx.compose.foundation.Canvas(Modifier.size(30.dp)) {
-                    scale(size.width / 24f, androidx.compose.ui.geometry.Offset.Zero) { drawPath(p, op, style = Stroke(2f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
-                }
-            }
-            Text(naam, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight(600))
+    private fun wisselMic() { mic = !mic; kijkt = false; prater?.micAan = mic; if (mic && prater == null) startPraten() }
+
+    private fun strook(): Strook {
+        val v = volume; val stand = if (v != null) "Spreekvolume $v van 100" else "Spreekvolume onbekend"
+        return when {
+            slotMelding != null -> Strook("Deur openen", slotMelding!!, true, "Oké") { slotMelding = null }
+            kijkt -> Strook("Je kijkt mee", "De bezoeker hoort je niet", knop = "Praten", doe = ::wisselMic)
+            !mic -> Strook("Bezoeker hoort jou niet", "Je microfoon staat uit", true, "Zet aan", ::wisselMic)
+            !pratenKlaar -> Strook("Praten wordt gestart", stand)
+            v != null && v < 25 -> Strook(if (v == 0) "Bezoeker hoort jou niet" else "Bezoeker hoort je slecht", stand, true, "Zet harder") { volume = 80; zetVolume(80) }
+            else -> Strook("Bezoeker kan je horen", stand)
         }
+    }
 }
+
+private val ANTWOORDEN = listOf("Ik kom eraan", "Leg het maar neer", "Nu even niet")

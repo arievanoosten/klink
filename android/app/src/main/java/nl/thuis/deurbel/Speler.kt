@@ -139,8 +139,8 @@ private class Klank(private val s: Spoor) {
     fun sluit() { runCatching { codec?.stop() }; codec?.release(); runCatching { uit?.stop() }; uit?.release() }
 }
 
-/** Stuurt de microfoon naar de deurbel. Eigen verbinding, alleen open tijdens een gesprek: de gong kan stil blijven zolang hij openstaat. */
-class Prater(private val o: Opslag, private val bijKlaar: () -> Unit, private val bijFout: (String) -> Unit) {
+/** Stuurt de microfoon naar de deurbel, of alleen [tekst] en sluit dan weer. Eigen verbinding, alleen open tijdens een gesprek: de gong kan stil blijven zolang hij openstaat. */
+class Prater(private val o: Opslag, private val tekst: Pcm? = null, private val bijKlaar: () -> Unit, private val bijFout: (String) -> Unit) {
     @Volatile private var r: Rtsp? = null
     @Volatile private var dicht = false
     @Volatile var micAan = true
@@ -149,7 +149,7 @@ class Prater(private val o: Opslag, private val bijKlaar: () -> Unit, private va
         try {
             val (verbinding, s) = try { open(false) } catch (e: RtspFout) { if (e.code == 401 || dicht) throw e; r?.sluit(); open(true) }
             thread(name = "prater-lees") { runCatching { verbinding.lees { _, _ -> } }.onFailure { if (!dicht) { meld(it); dicht = true } } }
-            neemOp(verbinding, s)
+            if (tekst != null) zeg(verbinding, s, tekst.naar(s.klok)) else neemOp(verbinding, s)
         } catch (e: Throwable) { if (!dicht) meld(e) } finally { r?.sluit() }
     }
 
@@ -166,6 +166,21 @@ class Prater(private val o: Opslag, private val bijKlaar: () -> Unit, private va
         v.kies(s, 4)
         v.speel(true)
         return v to s
+    }
+
+    private fun zeg(v: Rtsp, s: Spoor, pcm: ShortArray) {
+        val n = s.klok / 50; val bron = Random.nextInt(); var nr = Random.nextInt(65536); var tijd = Random.nextInt()
+        val stil = 15 // 300 ms stilte vooraf en achteraf, anders valt het begin of eind weg
+        val stukken = (pcm.size + n - 1) / n + 2 * stil; val start = System.nanoTime()
+        for (k in 0 until stukken) {
+            if (dicht) return
+            val van = (k - stil) * n
+            val data = ByteArray(n) { i -> val x = pcm.getOrElse(van + i) { 0 }; if (s.codec == "PCMU") G711.naarU(x) else G711.naarA(x) }
+            v.zend(4, Rtp.maak(s.pt, nr, tijd, bron, k == 0, data))
+            nr = (nr + 1) and 0xFFFF; tijd += n
+            val wacht = start + (k + 1) * 20_000_000L - System.nanoTime(); if (wacht > 0) Thread.sleep(wacht / 1_000_000, (wacht % 1_000_000).toInt())
+        }
+        hoofd.post { if (!dicht) { dicht = true; bijKlaar() } }
     }
 
     @SuppressLint("MissingPermission")

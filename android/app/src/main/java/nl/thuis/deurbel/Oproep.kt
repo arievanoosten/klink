@@ -39,7 +39,8 @@ object Oproep {
     const val STOP = "nl.thuis.deurbel.STOP"
 
     fun toon(ctx: Context) {
-        val naam = Opslag(ctx).naam
+        val o = Opslag(ctx); val naam = o.naam
+        o.gebeld = System.currentTimeMillis(); o.gebeldOpgenomen = false; o.foto.delete()
         fun scherm(modus: String, code: Int) = PendingIntent.getActivity(
             ctx, code, OproepActivity.intent(ctx, modus), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

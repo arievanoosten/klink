@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="email">#14306E</color>
+    <color name="koraal">#FF6B4A</color>
     <style name="Thema" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/email</item>
+        <item name="android:windowBackground">@color/koraal</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <color name="icoon">#FF6B4A</color>
 </resources>

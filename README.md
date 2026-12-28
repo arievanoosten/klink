@@ -3,7 +3,7 @@
 **[Download klink.apk](https://github.com/arievanoosten/klink/releases/latest/download/klink.apk)** (nieuwste versie, Android 8 of nieuwer)
 
 Android-app die een Reolink-deurbel laat binnenkomen als een telefoongesprek: volledig scherm, direct beeld en geluid, en terugpraten.
-De app praat rechtstreeks met de deurbel. Home Assistant is alleen nodig om de telefoon te wekken. Er is geen eigen server en geen cloud.
+Beeld, geluid en praten lopen rechtstreeks met de deurbel. Home Assistant wekt de telefoon en kan de deur openen. Er is geen eigen server en geen cloud.
 
 **Status: testversie, nog niet op een telefoon met een echte deurbel getest.**
 
@@ -11,6 +11,7 @@ De app praat rechtstreeks met de deurbel. Home Assistant is alleen nodig om de t
 
 - Een Reolink-deurbel met RTSP en https ingeschakeld. Gemaakt met de D340P als uitgangspunt; andere modellen zijn niet geprobeerd.
 - Home Assistant, bereikbaar via **https**, met de Reolink-integratie. De app vertrouwt ook een eigen certificaat dat je zelf op de telefoon hebt gezet.
+- Wie de deur wil openen: een slot in Home Assistant dat dat kan, zoals een Nuki. Dat is niet verplicht.
 - Een Android-telefoon (Android 8 of nieuwer) met de Home Assistant-app erop, ingelogd.
 - Buitenshuis: een VPN naar je thuisnetwerk. Zet de poorten van de deurbel niet open naar internet.
 
@@ -42,14 +43,15 @@ al het andere: Klink ⇄ deurbel, rechtstreeks
 | Beeld en geluid | RTSP over TCP, poort 554, substream in H.264 |
 | Terugpraten | ONVIF-praatkanaal over een tweede verbinding, alleen open tijdens een gesprek |
 | Volumes | Reolink-API over https, poort 443. Het certificaat van de deurbel wordt bij het koppelen onthouden |
+| Deur openen | `lock.open` in Home Assistant, hooguit één keer per handeling en nooit vanzelf herhaald. De deurklink op het scherm moet helemaal omlaag en daar even vastgehouden worden, of je typt een code over die in beeld staat. Is de telefoon vergrendeld, dan eerst je vingerafdruk of toestelcode |
+| Korte antwoorden | Uitgesproken door de Nederlandse stem op de telefoon, zonder op te nemen |
 | Inloggegevens | Alleen op de telefoon, versleuteld met de Android Keystore |
 
 ## Beperkingen
 
-- Ligt Home Assistant eruit, dan komt er geen oproep. Kijken en praten werkt dan nog wel.
+- Ligt Home Assistant eruit, dan komt er geen oproep. Kijken en praten werkt dan nog wel, de deur openen niet.
 - Mogelijk blijft de gong stil zolang het praatkanaal openstaat, zie [go2rtc 1860](https://github.com/AlexxIT/go2rtc/issues/1860).
 - Alleen Android en alleen Nederlands.
-- Een Nuki-slot openen vanuit het gesprek is gepland, maar zit er nog niet in.
 
 ## Bouwen
 
@@ -57,13 +59,13 @@ JDK 17 en de Android SDK (35) zijn nodig.
 
 ```bash
 cd android
-./gradlew :app:testReleaseUnitTest
+./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
 ```
 
 Voor een ondertekende release zet je `storeFile`, `storePassword`, `keyAlias` en `keyPassword` in `android/ondertekening.properties`.
 Dat bestand staat in `.gitignore`.
 
-## Lettertype
+## Lettertypen
 
-Overpass, Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass), onder de SIL Open Font License 1.1.
+Gabarito en Figtree, onder de SIL Open Font License 1.1. De licenties staan in `licenties/`.
