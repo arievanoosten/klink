@@ -192,7 +192,10 @@ fun OproepScherm(
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).background(Brush.verticalGradient(listOf(Kleur.pruim.copy(alpha = 0f), Kleur.pruim))))
         Box(Modifier.align(Alignment.Center)) { Melding(fout ?: wacht, if (fout != null) "Opnieuw proberen" else null, opnieuw) }
     }
-    Column(Modifier.systemBarsPadding().padding(28.dp, 30.dp)) { Kop(naam, 46, kleur = Color.White); Text("Er staat iemand voor de deur", Modifier.padding(top = 6.dp), color = Color.White, fontSize = 18.sp) }
+    Column(Modifier.fillMaxWidth().systemBarsPadding().padding(28.dp, 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Kop(naam, 46, kleur = Color.White, uitlijnen = TextAlign.Center)
+        Text("Er wordt aangebeld", Modifier.padding(top = 6.dp), color = Color.White, fontSize = 20.sp)
+    }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp), Arrangement.spacedBy(16.dp)) {
         if (gezegd != null) Text(gezegd, Modifier.padding(horizontal = 24.dp).background(Kleur.geel, RoundedCornerShape(18.dp, 18.dp, 18.dp, 5.dp)).padding(16.dp, 13.dp), fontWeight = FontWeight(600))
         else if (antwoorden.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp), Arrangement.spacedBy(8.dp)) {
@@ -200,15 +203,18 @@ fun OproepScherm(
         }
         if (deur != null) Box(Modifier.padding(horizontal = 24.dp)) { deur() }
         Row(Modifier.fillMaxWidth().padding(horizontal = 38.dp), Arrangement.SpaceBetween) {
-            Rond("Weigeren", Teken.WEG, Kleur.rood, Color.White, 84.dp, weiger)
+            Rond("Weigeren", Teken.WEG, Kleur.rood, Color.White, 84.dp, doe = weiger)
             Box {
                 val t by rememberInfiniteTransition("bel").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), "bel")
                 Canvas(Modifier.matchParentSize()) { drawCircle(Color(0xFF6FE3B5), 42.dp.toPx() * (1 + t * .35f), Offset(size.width / 2, 48.dp.toPx()), 1 - t, Stroke(3.dp.toPx())) }
-                Rond("Opnemen", Teken.OPNEMEN, Kleur.groen, Color.White, 84.dp, neemOp)
+                Rond("Opnemen", Teken.OPNEMEN, Kleur.groen, Color.White, 84.dp, { schud(t) }, neemOp)
             }
         }
     }
 }
+
+/** De hoorn schudt kort en rust dan even, zoals een rinkelende telefoon. */
+private fun schud(t: Float) = if (t < .5f) (kotlin.math.sin(t * 2 * Math.PI * 6) * 16 * (1 - t * 2)).toFloat() else 0f
 
 /** Alles van het gesprek onder het beeld. [paneel] bepaalt of je praat of de deur opent. */
 @Composable

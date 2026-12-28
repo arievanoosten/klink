@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
@@ -83,7 +84,17 @@ class OproepActivity : ComponentActivity() {
     private var fotoNodig = false
 
     private val stop = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = finishAndRemoveTask() }
-    private val verlopen = Runnable { if (!opgenomen) finishAndRemoveTask() }
+    private val verlopen = Runnable { if (!opgenomen) { if (!behandeld) Oproep.gemist(this); finishAndRemoveTask() } }
+    private var behandeld = false // antwoord gestuurd of deur geopend: dan is het geen gemiste bezoeker
+    private var rinkelt = false
+
+    /** Aan-uitknop tijdens het rinkelen: stil, net als bij een telefoongesprek. */
+    private val schermUit = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { zwijg() } }
+
+    private fun zwijg(): Boolean = (rinkelt && !opgenomen).also { if (it) { rinkelt = false; Oproep.stil(this) } }
+
+    override fun onKeyDown(k: Int, e: KeyEvent): Boolean =
+        if ((k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_UP) && zwijg()) true else super.onKeyDown(k, e)
     private val vraagMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startPraten() else { mic = false; fout = "Zonder microfoon hoort de bezoeker je niet. Sta de microfoon toe bij de app-instellingen." }
     }
@@ -96,6 +107,7 @@ class OproepActivity : ComponentActivity() {
         o = Opslag(this)
         deur = Deur(o, lifecycleScope)
         ContextCompat.registerReceiver(this, stop, IntentFilter(Oproep.STOP), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, schermUit, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent { Thema { Scherm() } }
         leesVolume()
         stem = Stem(this) { stemKlaar = it }
@@ -110,7 +122,7 @@ class OproepActivity : ComponentActivity() {
         if (m == "opnemen") neemOp()
         else if (m == "praten") { zelf = true; neemOp() }
         else if (m == "kijken") { if (!opgenomen) { mic = false; kijkt = true; zelf = true }; neemOp() }
-        else if (!opgenomen) { hoofd.removeCallbacks(verlopen); hoofd.postDelayed(verlopen, Oproep.DUUR_MS) }
+        else if (!opgenomen) { rinkelt = true; behandeld = false; hoofd.removeCallbacks(verlopen); hoofd.postDelayed(verlopen, Oproep.DUUR_MS) }
     }
 
     private fun kijken() {
@@ -151,7 +163,7 @@ class OproepActivity : ComponentActivity() {
     }
 
     private fun zeg(t: String) {
-        gezegd = "$t…"
+        gezegd = "$t…"; behandeld = true
         zetHoorbaar()
         Oproep.stil(this)
         hoofd.removeCallbacks(verlopen); hoofd.postDelayed(verlopen, Oproep.DUUR_MS)
@@ -191,7 +203,7 @@ class OproepActivity : ComponentActivity() {
 
     private fun openDeur() {
         if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return
-        deur.open { paneel = if (it) Paneel.OPEN else Paneel.GESPREK }
+        deur.open { if (it) behandeld = true; paneel = if (it) Paneel.OPEN else Paneel.GESPREK }
     }
 
     private fun neemOp() {
@@ -230,7 +242,7 @@ class OproepActivity : ComponentActivity() {
 
     override fun onDestroy() {
         hoofd.removeCallbacksAndMessages(null)
-        unregisterReceiver(stop)
+        unregisterReceiver(stop); unregisterReceiver(schermUit)
         Oproep.stil(this)
         prater?.sluit(); bode?.sluit(); kijker?.sluit(); stem?.sluit(); deur.stop()
         vlak = null

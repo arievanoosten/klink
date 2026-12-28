@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.provider.Settings
@@ -28,31 +30,39 @@ class App : Application() {
             vibrationPattern = longArrayOf(0, 800, 500, 800, 500)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(k)
+        val gemist = NotificationChannel(Oproep.GEMIST_KANAAL, "Gemiste bezoeker", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) }
+        getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(k, gemist))
     }
 }
 
 object Oproep {
     const val KANAAL = "oproep"
     const val MELDING = 1
+    const val GEMIST_KANAAL = "gemist"
+    const val GEMIST = 2
     const val DUUR_MS = 45_000L
     const val STOP = "nl.thuis.deurbel.STOP"
 
     fun toon(ctx: Context) {
         val o = Opslag(ctx); val naam = o.naam
         o.gebeld = System.currentTimeMillis(); o.gebeldOpgenomen = false; o.foto.delete()
+        ctx.getSystemService(NotificationManager::class.java).cancel(GEMIST)
         fun scherm(modus: String, code: Int) = PendingIntent.getActivity(
             ctx, code, OproepActivity.intent(ctx, modus), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val weiger = PendingIntent.getBroadcast(
             ctx, 3, Intent(ctx, WeigerOntvanger::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        // Android roept dit alleen aan als de melding zelf afloopt, niet als Klink hem weghaalt.
+        val afgelopen = PendingIntent.getBroadcast(
+            ctx, 4, Intent(ctx, GemistOntvanger::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val wie = Person.Builder().setName(naam).setImportant(true).build()
         val m = NotificationCompat.Builder(ctx, KANAAL)
             .setSmallIcon(R.drawable.bel).setColor(0xFFC43E20.toInt())
             .setContentTitle(naam).setContentText("Er wordt aangebeld")
             .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setTimeoutAfter(DUUR_MS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setTimeoutAfter(DUUR_MS).setDeleteIntent(afgelopen)
             .setContentIntent(scherm("oproep", 1)).setFullScreenIntent(scherm("oproep", 1), true)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(wie, weiger, scherm("opnemen", 2)))
             .build().apply { flags = flags or Notification.FLAG_INSISTENT }
@@ -62,6 +72,22 @@ object Oproep {
     }
 
     fun stil(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).cancel(MELDING)
+
+    /** Net als een gemist telefoongesprek: wie er was, hoe laat, en de foto als die er is. */
+    fun gemist(ctx: Context) {
+        val o = Opslag(ctx)
+        if (o.gebeldOpgenomen) return
+        val m = NotificationCompat.Builder(ctx, GEMIST_KANAAL)
+            .setSmallIcon(R.drawable.bel).setColor(0xFFC43E20.toInt())
+            .setContentTitle("Gemiste bezoeker").setContentText(o.naam)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setWhen(o.gebeld).setShowWhen(true).setAutoCancel(true).setOnlyAlertOnce(true)
+            .setContentIntent(PendingIntent.getActivity(ctx, 5, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        if (o.foto.exists()) BitmapFactory.decodeFile(o.foto.path)?.let {
+            m.setLargeIcon(it).setStyle(NotificationCompat.BigPictureStyle().bigPicture(it).bigLargeIcon(null as Bitmap?))
+        }
+        ctx.getSystemService(NotificationManager::class.java).notify(GEMIST, m.build())
+    }
 
     fun automationId(o: Opslag) = "deurbel_app_" + o.toestel.removePrefix("mobile_app_")
 
@@ -97,6 +123,10 @@ class OproepOntvanger : BroadcastReceiver() {
         if (System.currentTimeMillis() / 1000 - tijd > 60) return
         Oproep.toon(ctx)
     }
+}
+
+class GemistOntvanger : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) = Oproep.gemist(ctx)
 }
 
 class WeigerOntvanger : BroadcastReceiver() {

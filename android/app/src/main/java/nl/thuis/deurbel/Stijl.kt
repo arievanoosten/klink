@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -124,9 +125,9 @@ fun TekstKnop(t: String, m: Modifier = Modifier, kleur: Color = Kleur.pruim, aan
 )
 
 @Composable
-fun Rond(naam: String, pad: String, vlak: Color, op: Color, maat: Dp = 66.dp, doe: () -> Unit) =
+fun Rond(naam: String, pad: String, vlak: Color, op: Color, maat: Dp = 66.dp, draai: () -> Float = { 0f }, doe: () -> Unit) =
     Column(Modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = doe).padding(6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-        Box(Modifier.size(maat).background(vlak, CircleShape), Alignment.Center) { Icoon(pad, Modifier.size(maat * .41f), op) }
+        Box(Modifier.size(maat).background(vlak, CircleShape), Alignment.Center) { Icoon(pad, Modifier.size(maat * .41f).graphicsLayer { rotationZ = draai() }, op) }
         Text(naam, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight(500))
     }
 

@@ -46,6 +46,7 @@
             <intent-filter><action android:name="nl.thuis.deurbel.OPROEP" /></intent-filter>
         </receiver>
         <receiver android:name=".WeigerOntvanger" android:exported="false" />
+        <receiver android:name=".GemistOntvanger" android:exported="false" />
         <receiver android:name=".UpdateOntvanger" android:exported="false" />
     </application>
 </manifest>
