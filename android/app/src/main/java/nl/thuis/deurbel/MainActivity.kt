@@ -59,6 +59,9 @@ class MainActivity : ComponentActivity() {
     private var telefoons by mutableStateOf(listOf<Keuze>())
     private var tik by mutableStateOf(0)
     private var volumes by mutableStateOf(Volumes(null, null))
+    private var nieuw by mutableStateOf<Uitgave?>(null)
+    private var opgehaald by mutableStateOf<Int?>(null)
+    private var gezocht by mutableStateOf(false)
     private val vraagRecht = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tik++ }
 
     override fun onCreate(b: Bundle?) {
@@ -66,6 +69,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         o = Opslag(this)
         if (!o.klaar) scherm = "koppelen"
+        // Stil zoeken bij het openen: zonder internet is er gewoon geen updateknop.
+        lifecycleScope.launch { try { nieuw = Update.zoek(this@MainActivity) } catch (e: HaFout) { } }
         setContent { Thema { Box(Modifier.fillMaxSize().background(Kleur.email).statusBarsPadding()) {
             when { inloggen -> Inlog(); scherm == "koppelen" -> Koppelen(); scherm == "instellingen" -> Instellingen(); else -> Start() }
         } } }
@@ -113,6 +118,7 @@ class MainActivity : ComponentActivity() {
             Arrangement.spacedBy(16.dp)
         ) {
             fout?.let { Text(it, Modifier.fillMaxWidth().background(Kleur.messing, RoundedCornerShape(10.dp)).padding(14.dp), color = Kleur.opMessing, fontWeight = FontWeight(600)) }
+            if (boven != null) UpdateKnop() // ook tijdens het koppelen, zodat een fout daarin te verhelpen is
             inhoud()
         }
     }
@@ -126,6 +132,19 @@ class MainActivity : ComponentActivity() {
         Text(k.uitleg, color = Kleur.inkt, fontSize = 15.sp)
     }
 
+    /** Alleen zichtbaar als er een nieuwere versie is. */
+    @Composable
+    private fun UpdateKnop() {
+        val u = nieuw ?: return
+        Update.melding?.let { Text(it, Modifier.fillMaxWidth().background(Kleur.messing, RoundedCornerShape(10.dp)).padding(14.dp), color = Kleur.opMessing, fontWeight = FontWeight(600)) }
+        Knop(opgehaald?.let { "Update ophalen, $it%" } ?: "Nieuwe versie installeren", vlak = Kleur.messing, op = Kleur.opMessing, aan = !bezig) {
+            if (!packageManager.canRequestPackageInstalls()) {
+                fout = "Sta toe dat Klink updates installeert en tik daarna nog eens op de knop."
+                naarInstelling(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+            } else doe { opgehaald = 0; try { Update.installeer(this@MainActivity, u) { opgehaald = it } } finally { opgehaald = null } }
+        }
+    }
+
     @Composable
     private fun Start() = Column(Modifier.fillMaxSize().navigationBarsPadding().padding(24.dp), Arrangement.spacedBy(16.dp, Alignment.Bottom)) {
         Column(Modifier.border(3.dp, Color.White, RoundedCornerShape(10.dp)).padding(start = 22.dp, end = 28.dp, top = 18.dp, bottom = 12.dp)) {
@@ -133,6 +152,7 @@ class MainActivity : ComponentActivity() {
         }
         Spacer(Modifier.weight(1f))
         fout?.let { Text(it, color = Kleur.messing, fontWeight = FontWeight(600)) }
+        UpdateKnop()
         Knop("Kijk bij de deur", vlak = Color.White, op = Kleur.email, hoogte = 84) { startActivity(OproepActivity.intent(this@MainActivity, "kijken")) }
         Knop("Instellingen", vlak = Color.Transparent, lijn = Color(0xFF7E97CF)) { fout = null; scherm = "instellingen" }
     }
@@ -263,6 +283,10 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, Oproep.KANAAL))
             }
             Proef()
+            Kop("Versie", 20, Kleur.inkt)
+            Text(Update.versie(this@MainActivity) + when { nieuw != null -> " is geïnstalleerd, ${nieuw!!.versie} is beschikbaar"; gezocht -> " is de nieuwste versie"; else -> "" }, color = Kleur.inkt)
+            UpdateKnop()
+            if (nieuw == null) Knop("Zoek naar een update", vlak = Color.White, op = Kleur.email, lijn = Kleur.email, aan = !bezig) { doe { nieuw = Update.zoek(this@MainActivity); gezocht = true } }
             Knop("Opnieuw koppelen", vlak = Color.White, op = Kleur.email, lijn = Kleur.email) { fout = null; stap = 1; scherm = "koppelen" }
             Knop("Terug", vlak = Color.White, op = Kleur.email) { fout = null; scherm = "start" }
         }

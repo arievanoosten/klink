@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".App"
@@ -42,5 +43,6 @@
             <intent-filter><action android:name="nl.thuis.deurbel.OPROEP" /></intent-filter>
         </receiver>
         <receiver android:name=".WeigerOntvanger" android:exported="false" />
+        <receiver android:name=".UpdateOntvanger" android:exported="false" />
     </application>
 </manifest>

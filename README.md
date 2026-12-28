@@ -21,6 +21,12 @@ De app leidt je er in vier stappen doorheen:
 3. Kiezen welke deurbel en welke telefoon.
 4. Toestemmingen geven en een proefoproep doen.
 
+## Installeren en bijwerken
+
+Download `klink.apk` bij [Releases](https://github.com/arievanoosten/klink/releases) en open het op je telefoon. Bij het openen kijkt
+Klink zelf of er een nieuwere versie op GitHub staat en biedt die aan; jij bevestigt de installatie. Zelf zoeken kan bij Instellingen.
+Voorlopig worden ook testversies aangeboden.
+
 ## Hoe het werkt
 
 ```
