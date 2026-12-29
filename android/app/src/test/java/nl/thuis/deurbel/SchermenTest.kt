@@ -142,9 +142,14 @@ class SchermenTest {
     @Test fun koppelen() = hoofdscherm(false) { c.onNodeWithText("Waar is je deurbel?").assertExists(); bewaar("8-koppelen", it) }
     @Test fun instellingen() = hoofdscherm(true) {
         c.onNodeWithContentDescription("Instellingen").performClick(); c.waitForIdle(); bewaar("9-instellingen", it)
+        c.onNodeWithText("Openen met een code").assertDoesNotExist() // hoort bij de klink, niet op het eerste niveau
+        c.onNodeWithText("Niet ingelogd").performScrollTo().performClick(); c.waitForIdle(); bewaar("9-ha", it)
+        c.onNodeWithText("Adres van Home Assistant").assertExists(); c.onNodeWithContentDescription("Terug").performClick(); c.waitForIdle()
+        c.onNodeWithText("Voordeur").performScrollTo().performClick(); c.waitForIdle(); bewaar("9-instellingen-klink", it)
         c.onNodeWithText("Camera toevoegen").performScrollTo().performClick(); c.waitForIdle()
         c.onNodeWithText("Dahua").performClick(); c.waitForIdle(); bewaar("9-camera", it)
         c.onNodeWithContentDescription("Terug").performClick(); c.waitForIdle()
         c.onNodeWithText("Openen met een code").performScrollTo().performClick(); c.waitForIdle(); bewaar("9-instellingen-onder", it)
+        c.onNodeWithContentDescription("Terug").performScrollTo().performClick(); c.waitForIdle(); c.onNodeWithText("Klink toevoegen").assertExists()
     }
 }

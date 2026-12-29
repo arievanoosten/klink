@@ -42,9 +42,10 @@ al het andere: Klink ⇄ deurbel, rechtstreeks
 | Wekken | De app maakt in Home Assistant de automation `deurbel_app_<telefoon>`. Die stuurt een bericht met een geheime sleutel en de tijd; ouder dan 60 seconden wordt genegeerd |
 | Beeld en geluid | RTSP over TCP, poort 554, substream in H.264 |
 | Meer deuren | Elke klink is één deur met zijn eigen deurbel, slot en beelden. Home Assistant en de telefoon zijn gedeeld; elke klink heeft een eigen automation en eigen meldingen |
+| Instellingen | Eerste niveau: klinken, Home Assistant, telefoon en updates. Tik op een klink voor alles van die deur |
 | Extra beelden | Tot drie camera's per deur via RTSP, H.264 of H.265. Reolink, Dahua, Hikvision en Tapo hebben alleen een IP-adres nodig, andere merken een RTSP-adres. Alleen beeld: geluid en praten lopen altijd via de deurbel |
 | Terugpraten | Het eigen praatkanaal van Reolink, poort 9000, omdat dat veel minder vertraging heeft. Lukt dat niet, dan het ONVIF-praatkanaal via RTSP. Alleen open tijdens een gesprek |
-| Volumes | Eigen protocol van Reolink, poort 9000; lukt dat niet, dan de Reolink-API over https, poort 443. Zodra je gaat praten zet Klink het spreekvolume op jouw ingestelde stand, want veel deurbellen staan 's nachts zacht. Met **Praten testen** in de instellingen hoor je bij de deur of het werkt. Het certificaat van de deurbel wordt bij het koppelen onthouden |
+| Volumes | Eigen protocol van Reolink, poort 9000; lukt dat niet, dan de Reolink-API over https, poort 443. Zodra je gaat praten zet Klink het spreekvolume op jouw ingestelde stand, want veel deurbellen staan 's nachts zacht. Met **Praten testen** in de instellingen van de klink hoor je bij de deur of het werkt. Het certificaat van de deurbel wordt bij het koppelen onthouden |
 | Deur openen | `lock.open` in Home Assistant, hooguit één keer per handeling en nooit vanzelf herhaald. De deurklink op het scherm moet helemaal omlaag en daar even vastgehouden worden, of je typt een code over die in beeld staat. Is de telefoon vergrendeld, dan eerst je vingerafdruk of toestelcode |
 | Afsluiten en deurcontact | `lock.lock` met één tik. Met een deurcontact uit Home Assistant zie je of de deur dicht is; staat hij open, dan vraagt Klink eerst of hij toch op slot moet |
 | Korte antwoorden | Uitgesproken door de Nederlandse stem op de telefoon, zonder op te nemen |

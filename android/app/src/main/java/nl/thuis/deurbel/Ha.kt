@@ -49,7 +49,7 @@ class Ha(private val o: Opslag) {
     private suspend fun token(vararg v: Pair<String, String>): JSONObject = withContext(Dispatchers.IO) {
         val f = FormBody.Builder().add("client_id", clientId(o.url)).apply { v.forEach { add(it.first, it.second) } }.build()
         http.newCall(Request.Builder().url("${o.url}/auth/token").post(f).build()).execute().use {
-            if (it.code == 400 || it.code == 403) throw HaFout("Je bent uitgelogd. Koppel de app opnieuw bij Instellingen.")
+            if (it.code == 400 || it.code == 403) throw HaFout("Je bent uitgelogd. Log opnieuw in bij Instellingen, Home Assistant.")
             if (!it.isSuccessful) throw HaFout("Home Assistant gaf fout ${it.code}.")
             JSONObject(it.body!!.string())
         }

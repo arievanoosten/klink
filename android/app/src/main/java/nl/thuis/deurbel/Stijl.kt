@@ -91,6 +91,7 @@ object DeurVorm : Shape {
 object Teken {
     const val TAND = "M12 8.8a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0 -6.4M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M18.400 5.600l-1.800 1.800M7.400 16.600l-1.800 1.800"
     const val TERUG = "M15 5l-7 7l7 7"
+    const val VERDER = "M9 5l7 7l-7 7"
     const val MIC = "M12 3a3 3 0 0 0 -3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0 -3 -3zM5 11a7 7 0 0 0 14 0M12 18v3"
     const val MIC_UIT = "$MIC M4 3l16 18"
     const val GELUID = "M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6M19.500 6.500a8 8 0 0 1 0 11"
